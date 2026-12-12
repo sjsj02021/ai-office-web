@@ -1,1045 +1,424 @@
-/**
- * AI 비서실 대시보드 (정적 프런트엔드)
- * - Google 로그인 → 릴레이에서 받은 24시간 세션 토큰을 sessionStorage 에만 보관
- * - 401 이 오면 저장된 세션을 지우고 로그인 화면으로 돌아간다
- * - 비밀값은 이 파일에도 config.js 에도 없다
- */
-(function () {
-  "use strict";
+"use strict";
 
-  var CONFIG = window.AI_OFFICE_CONFIG || {};
-  var RELAY = String(CONFIG.RELAY_URL || "").trim().replace(/\/+$/, "");
-  var CLIENT_ID = String(CONFIG.GOOGLE_CLIENT_ID || "").trim();
+// AI Office dashboard. No secrets here: the session token lives only in
+// sessionStorage (cleared when the tab closes) and config.js holds only
+// public values (relay URL + Google client ID).
 
-  var KEY_SESSION = "aiOffice.session.v1";
-  var KEY_MODE = "aiOffice.roomMode.v1";
-  var KEY_TURNS = "aiOffice.roomTurns.v1";
-  var KEY_ORDER = "aiOffice.order.v1";
+const CONFIG = window.AI_OFFICE_CONFIG || {};
+const RELAY_URL = (CONFIG.RELAY_URL || "").replace(/\/$/, "");
+const GOOGLE_CLIENT_ID = CONFIG.GOOGLE_CLIENT_ID || "";
 
-  var ORDER_POLL_MS = 25000; // 비서실 지시: 25초 폴링
-  var ROOM_SYNC_MS = 28000; // 에이전트 채팅방: 28초 동기화
-  var FIRST_CHECK_MS = 2500;
-  var ALLOWED_TURNS = [4, 6, 8];
+const TOKEN_KEY = "aiOffice.sessionToken";
+const MODE_KEY = "aiOffice.mode";
+const TURNS_KEY = "aiOffice.meetingTurns";
 
-  var SPEAKERS = {
-    pickle: { key: "pickle", name: "피클AI", emoji: "🥒" },
-    muse: { key: "muse", name: "메타 뮤즈", emoji: "🎧" }
-  };
+const REPLIES_POLL_MS = 25_000; // 비서실 지시: 답변 폴링
+const FEED_POLL_MS = 28_000;    // 에이전트 채팅방: 피드 동기화
 
-  var MEETING_PREFIX = /^\s*\[자동 회의\s*(\d+)\s*\/\s*(\d+)\]\s*(?:주제\s*[:：]\s*)?/;
+const AGENTS = {
+  pickle: { name: "피클AI", avatar: "🥒", bubbleClass: "pickle" },
+  muse: { name: "메타 뮤즈", avatar: "🧠", bubbleClass: "muse" },
+};
 
-  var els = {};
-  var state = {
-    session: null,
-    tab: "orders",
-    target: "muse",
-    mode: "single",
-    turns: 4,
-    feed: [],
-    feedSignature: "",
-    order: null,
-    tidy: false,
-    roomTimer: null,
-    orderTimer: null,
-    toastTimer: null,
-    lastErrorAt: 0,
-    busy: false
-  };
+let officeTarget = "muse"; // "muse" | "pickle"
+let roomMode = sessionStorage.getItem(MODE_KEY) === "meeting" ? "meeting" : "question";
+let meetingTurns = [4, 6, 8].includes(Number(sessionStorage.getItem(TURNS_KEY)))
+  ? Number(sessionStorage.getItem(TURNS_KEY))
+  : 4;
 
-  /* ────────────────────────────── 작은 도우미 ────────────────────────────── */
+let repliesTimer = null;
+let feedTimer = null;
+const officeSent = new Map();      // id -> item (내가 보낸 질문, 답변 대기 표시용)
+const officeShownReplies = new Set(); // 이미 화면에 표시(ack)한 답변 id
 
-  function el(id) {
-    return document.getElementById(id);
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(text) {
+  return String(text ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function agentForSource(source) {
+  return source === "pickle" ? AGENTS.pickle : AGENTS.muse;
+}
+
+// ---------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------
+
+function sessionToken() {
+  return sessionStorage.getItem(TOKEN_KEY);
+}
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const token = sessionToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${RELAY_URL}${path}`, { ...options, headers });
+  if (res.status === 401) {
+    // 세션 만료/무효: 로그인 화면으로 복귀
+    logout("세션이 만료됐어요. 다시 로그인해 주세요.");
+    throw new Error("unauthorized");
   }
-
-  function create(tag, className, text) {
-    var node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = text;
-    return node;
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status} ${detail}`);
   }
+  return res.json();
+}
 
-  function pad(value) {
-    return value < 10 ? "0" + value : String(value);
-  }
+// ---------------------------------------------------------------------------
+// 로그인 (Google Identity Services)
+// ---------------------------------------------------------------------------
 
-  function clockText(date) {
-    var value = date instanceof Date ? date : new Date(date);
-    return pad(value.getHours()) + ":" + pad(value.getMinutes()) + ":" + pad(value.getSeconds());
-  }
+function configLooksReady() {
+  return (
+    RELAY_URL &&
+    !RELAY_URL.includes("YOUR-RELAY") &&
+    GOOGLE_CLIENT_ID &&
+    !GOOGLE_CLIENT_ID.startsWith("YOUR_")
+  );
+}
 
-  function timeText(iso) {
-    if (!iso) return "";
-    var value = new Date(iso);
-    if (isNaN(value.getTime())) return "";
-    return pad(value.getHours()) + ":" + pad(value.getMinutes());
-  }
-
-  function toast(message) {
-    els.toast.textContent = message;
-    els.toast.hidden = false;
-    if (state.toastTimer) window.clearTimeout(state.toastTimer);
-    state.toastTimer = window.setTimeout(function () {
-      els.toast.hidden = true;
-    }, 3200);
-  }
-
-  function setConnection(mode) {
-    var dot = els.connectionState.querySelector(".dot");
-    var label = els.connectionState.querySelector("span:last-child");
-    if (!dot || !label) return;
-    dot.className = "dot dot--" + (mode === "ok" ? "ok" : mode === "off" ? "off" : "wait");
-    if (mode === "ok") label.textContent = "연결됨 · " + clockText(new Date());
-    else if (mode === "off") label.textContent = "서버에 연결하지 못했어요";
-    else label.textContent = "연결 확인 중…";
-  }
-
-  function setStatus(node, message) {
-    if (!node) return;
-    if (!message) {
-      node.hidden = true;
-      node.textContent = "";
-      return;
-    }
-    node.hidden = false;
-    node.textContent = "";
-    var dot = create("span", "dot dot--wait");
-    dot.setAttribute("aria-hidden", "true");
-    node.appendChild(dot);
-    node.appendChild(create("span", "", message));
-  }
-
-  function setBusy(button, busy) {
-    button.disabled = busy;
-    button.dataset.busy = busy ? "1" : "";
-  }
-
-  /* ────────────────────────────── 세션 ────────────────────────────── */
-
-  function saveSession(payload) {
-    var ttl = Number(payload.expires_in) > 0 ? Number(payload.expires_in) : 86400;
-    state.session = {
-      token: payload.session_token,
-      expiresAt: Date.now() + ttl * 1000,
-      user: payload.user || {}
-    };
-    try {
-      sessionStorage.setItem(KEY_SESSION, JSON.stringify(state.session));
-    } catch (error) {
-      /* 저장 실패해도 메모리 세션으로 계속 */
-    }
-  }
-
-  function restoreSession() {
-    try {
-      var raw = sessionStorage.getItem(KEY_SESSION);
-      if (!raw) return null;
-      var parsed = JSON.parse(raw);
-      if (!parsed || !parsed.token || !parsed.expiresAt) return null;
-      if (parsed.expiresAt <= Date.now() + 5000) {
-        sessionStorage.removeItem(KEY_SESSION);
-        return null;
-      }
-      state.session = parsed;
-      return parsed;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function clearSession() {
-    state.session = null;
-    try {
-      sessionStorage.removeItem(KEY_SESSION);
-    } catch (error) {
-      /* ignore */
-    }
-  }
-
-  function handleUnauthorized() {
-    clearSession();
-    try {
-      sessionStorage.removeItem(KEY_ORDER);
-    } catch (error) {
-      /* ignore */
-    }
-    state.order = null;
-    state.feed = [];
-    stopTimers();
-    showLogin("로그인이 만료됐어요. 다시 들어와 주세요.");
-  }
-
-  /* ────────────────────────────── API ────────────────────────────── */
-
-  function ApiError(status, body) {
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body || {};
-    this.message = (body && (body.error || body.detail)) || "request_failed";
-  }
-  ApiError.prototype = Object.create(Error.prototype);
-
-  function api(path, options) {
-    var opts = options || {};
-    if (!RELAY) return Promise.reject(new ApiError(0, { error: "relay_not_configured" }));
-
-    var headers = { Accept: "application/json" };
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-    if (state.session && state.session.token) headers.Authorization = "Bearer " + state.session.token;
-
-    return fetch(RELAY + path, {
-      method: opts.method || "GET",
-      headers: headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      cache: "no-store"
-    }).then(
-      function (response) {
-        if (response.status === 401) {
-          handleUnauthorized();
-          throw new ApiError(401, { error: "unauthorized" });
-        }
-        return response
-          .json()
-          .catch(function () {
-            return null;
-          })
-          .then(function (data) {
-            if (!response.ok) throw new ApiError(response.status, data);
-            setConnection("ok");
-            return data || {};
-          });
-      },
-      function () {
-        setConnection("off");
-        throw new ApiError(0, { error: "network" });
-      }
-    );
-  }
-
-  function errorMessage(error) {
-    if (!error) return "알 수 없는 오류가 났어요.";
-    if (error.status === 0) {
-      if (error.message === "relay_not_configured") return "config.js 의 RELAY_URL 을 채워 주세요.";
-      return "서버에 닿지 않았어요. 잠시 뒤 다시 시도해 주세요.";
-    }
-    if (error.status === 429) return "잠깐 요청이 많았어요. 1분 뒤에 다시 보내 주세요.";
-    if (error.status === 403) return "이 계정으로는 지시할 수 없어요.";
-    if (error.status === 422) return "내용을 확인해 주세요 (비어 있거나 너무 길어요).";
-    if (error.status >= 500) return "서버가 잠깐 깨어나는 중이에요. 조금 뒤 다시 시도해 주세요.";
-    return "요청을 처리하지 못했어요.";
-  }
-
-  function reportError(error) {
-    var now = Date.now();
-    if (now - state.lastErrorAt > 4000) {
-      state.lastErrorAt = now;
-      toast(errorMessage(error));
-    }
-  }
-
-  /* ────────────────────────────── 로그인 화면 ────────────────────────────── */
-
-  function showLoginError(message) {
-    if (!message) {
-      els.loginError.hidden = true;
-      els.loginError.textContent = "";
-      return;
-    }
-    els.loginError.textContent = message;
-    els.loginError.hidden = false;
-  }
-
-  function showLogin(message) {
-    els.dashboardEl.hidden = true;
-    els.loginScreen.hidden = false;
-    if (message) showLoginError(message);
-    setupGoogleSignIn();
-  }
-
-  function loadScript(src) {
-    return new Promise(function (resolve, reject) {
-      if (window.google && window.google.accounts && window.google.accounts.id) {
-        resolve();
-        return;
-      }
-      var existing = document.querySelector('script[data-gsi="1"]');
-      if (existing) {
-        existing.addEventListener("load", function () {
-          resolve();
-        });
-        existing.addEventListener("error", function () {
-          reject(new Error("gsi_failed"));
-        });
-        return;
-      }
-      var script = document.createElement("script");
-      script.src = src;
-      script.async = true;
-      script.defer = true;
-      script.dataset.gsi = "1";
-      script.onload = function () {
-        resolve();
-      };
-      script.onerror = function () {
-        reject(new Error("gsi_failed"));
-      };
-      document.head.appendChild(script);
+async function handleCredentialResponse(response) {
+  const message = $("login-message");
+  message.textContent = "로그인 확인 중…";
+  try {
+    const res = await fetch(`${RELAY_URL}/api/auth/google`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_token: response.credential }),
     });
+    if (!res.ok) {
+      message.textContent =
+        res.status === 403
+          ? "허용되지 않은 계정이에요."
+          : "로그인에 실패했어요. 잠시 후 다시 시도해 주세요.";
+      return;
+    }
+    const data = await res.json();
+    sessionStorage.setItem(TOKEN_KEY, data.token); // sessionStorage에만 보관
+    message.textContent = "";
+    showApp();
+  } catch {
+    message.textContent = "서버에 연결하지 못했어요. (무료 서버가 깨어나는 중일 수 있어요)";
   }
+}
 
-  function setupGoogleSignIn() {
-    showLoginError("");
-    els.googleSlot.textContent = "";
-    if (!CLIENT_ID) {
-      els.googleSlot.hidden = true;
-      els.loginHint.textContent = "설정이 필요해요";
-      showLoginError(
-        "config.js 의 GOOGLE_CLIENT_ID 가 비어 있어요. Google Cloud 의 OAuth 클라이언트 ID 를 넣어 주세요."
+function initGoogleSignIn() {
+  if (!configLooksReady()) {
+    $("login-message").textContent =
+      "config.js에 RELAY_URL과 GOOGLE_CLIENT_ID를 먼저 넣어주세요.";
+    return;
+  }
+  if (!window.google?.accounts?.id) {
+    setTimeout(initGoogleSignIn, 300); // GIS 스크립트 로딩 대기
+    return;
+  }
+  google.accounts.id.initialize({
+    client_id: GOOGLE_CLIENT_ID,
+    callback: handleCredentialResponse,
+  });
+  google.accounts.id.renderButton($("google-signin-button"), {
+    theme: "outline",
+    size: "large",
+    text: "signin_with",
+    locale: "ko",
+  });
+}
+
+function logout(message = "") {
+  sessionStorage.removeItem(TOKEN_KEY);
+  stopPolling();
+  $("app-screen").hidden = true;
+  $("login-screen").hidden = false;
+  if (message) $("login-message").textContent = message;
+  initGoogleSignIn();
+}
+
+function showApp() {
+  $("login-screen").hidden = true;
+  $("app-screen").hidden = false;
+  applyRoomMode();
+  refreshReplies();
+  refreshFeed();
+  startPolling();
+}
+
+// ---------------------------------------------------------------------------
+// 탭
+// ---------------------------------------------------------------------------
+
+function switchTab(which) {
+  const office = which === "office";
+  $("tab-office").classList.toggle("active", office);
+  $("tab-room").classList.toggle("active", !office);
+  $("panel-office").hidden = !office;
+  $("panel-room").hidden = office;
+  if (office) refreshReplies();
+  else refreshFeed();
+}
+
+// ---------------------------------------------------------------------------
+// 말풍선 렌더링
+// ---------------------------------------------------------------------------
+
+function userBubble(text, badge = "") {
+  return `
+    <div class="bubble-row me">
+      <div class="avatar">🙂</div>
+      <div class="bubble-wrap">
+        <span class="name-tag">나</span>
+        <div class="bubble user">${badge}${escapeHtml(text)}</div>
+      </div>
+    </div>`;
+}
+
+function agentBubble(agent, text, badge = "") {
+  return `
+    <div class="bubble-row">
+      <div class="avatar">${agent.avatar}</div>
+      <div class="bubble-wrap">
+        <span class="name-tag">${agent.name}</span>
+        <div class="bubble ${agent.bubbleClass}">${badge}${escapeHtml(text)}</div>
+      </div>
+    </div>`;
+}
+
+function turnBadge(item) {
+  if (!item.meeting_id || item.meeting_turns < 2) return "";
+  return `<span class="turn-badge">${item.turn_index}/${item.meeting_turns}</span><br>`;
+}
+
+function scrollToBottom(el) {
+  el.scrollTop = el.scrollHeight;
+}
+
+// ---------------------------------------------------------------------------
+// 비서실 지시 (25초 폴링, 답변 표시 시 ack)
+// ---------------------------------------------------------------------------
+
+async function refreshReplies() {
+  if (!sessionToken()) return;
+  try {
+    const data = await api("/api/muse-chat/replies");
+    renderOffice(data.items || []);
+  } catch {
+    /* 401은 api()가 처리, 그 외 오류는 다음 폴링에서 재시도 */
+  }
+}
+
+function renderOffice(replies) {
+  const box = $("office-messages");
+  const replyById = new Map(replies.map((i) => [i.id, i]));
+  const rows = [];
+
+  for (const sent of officeSent.values()) {
+    rows.push(userBubble(sent.message));
+    const reply = replyById.get(sent.id);
+    if (reply) {
+      rows.push(agentBubble(agentForSource(reply.source), reply.reply));
+      replyById.delete(sent.id);
+    } else {
+      rows.push(
+        `<p class="status-line">${agentForSource(sent.source).name}의 답변을 기다려요…</p>`
       );
-      return;
-    }
-    if (!RELAY) {
-      showLoginError("config.js 의 RELAY_URL 이 비어 있어요. Render 주소를 넣어 주세요.");
-    }
-    els.googleSlot.hidden = false;
-
-    loadScript("https://accounts.google.com/gsi/client")
-      .then(function () {
-        if (!window.google || !window.google.accounts || !window.google.accounts.id) {
-          throw new Error("gsi_missing");
-        }
-        window.google.accounts.id.initialize({
-          client_id: CLIENT_ID,
-          callback: onGoogleCredential,
-          ux_mode: "popup",
-          auto_select: false,
-          cancel_on_tap_outside: true
-        });
-        window.google.accounts.id.renderButton(els.googleSlot, {
-          type: "standard",
-          theme: "outline",
-          size: "large",
-          shape: "pill",
-          text: "signin_with",
-          logo_alignment: "left",
-          locale: "ko",
-          width: 280
-        });
-        els.loginHint.textContent = "허용된 Google 계정으로만 들어올 수 있어요.";
-      })
-      .catch(function () {
-        els.googleSlot.hidden = true;
-        showLoginError("Google 로그인을 불러오지 못했어요. 네트워크를 확인하고 새로고침해 주세요.");
-      });
-  }
-
-  function onGoogleCredential(response) {
-    if (!response || !response.credential) {
-      showLoginError("로그인이 취소됐어요. 다시 시도해 주세요.");
-      return;
-    }
-    if (!RELAY) {
-      showLoginError("RELAY_URL 이 설정되지 않아 로그인할 수 없어요.");
-      return;
-    }
-    showLoginError("");
-    els.loginHint.textContent = "확인 중…";
-
-    fetch(RELAY + "/api/auth/google", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ credential: response.credential })
-    })
-      .then(function (res) {
-        return res
-          .json()
-          .catch(function () {
-            return null;
-          })
-          .then(function (data) {
-            if (!res.ok) {
-              var code = data && data.detail && data.detail.error;
-              if (res.status === 403 && code === "email_not_allowed") {
-                throw new Error("이 계정은 비서실 명단에 없어요. 허용된 Google 계정으로 들어와 주세요.");
-              }
-              if (res.status === 401) throw new Error("Google 인증을 확인하지 못했어요. 다시 시도해 주세요.");
-              throw new Error("로그인에 실패했어요. 잠시 뒤 다시 시도해 주세요.");
-            }
-            return data;
-          });
-      })
-      .then(function (data) {
-        saveSession(data);
-        enterDashboard();
-      })
-      .catch(function (error) {
-        els.loginHint.textContent = "허용된 Google 계정으로만 들어올 수 있어요.";
-        showLoginError(error && error.message ? error.message : "로그인에 실패했어요.");
-      });
-  }
-
-  /* ────────────────────────────── 대시보드 ────────────────────────────── */
-
-  function renderUser() {
-    var user = (state.session && state.session.user) || {};
-    var label = user.name || (user.email ? user.email.split("@")[0] : "");
-    els.userChip.hidden = !label;
-    els.userName.textContent = label || "";
-    if (user.picture) {
-      els.userAvatar.src = user.picture;
-      els.userAvatar.alt = label + " 프로필 사진";
-      els.userAvatar.hidden = false;
-    } else {
-      els.userAvatar.removeAttribute("src");
-      els.userAvatar.hidden = true;
     }
   }
-
-  function enterDashboard() {
-    els.loginScreen.hidden = true;
-    els.dashboardEl.hidden = false;
-    renderUser();
-    restoreRoomPrefs();
-    renderModeUI();
-    renderTarget();
-    switchTab(state.tab);
-    restoreOrder();
-    loadFeed();
-    startRoomSync();
-    setConnection("ok");
+  // 이 탭에서 보내지 않았지만 도착한 답변(다른 기기 등)도 보여준다.
+  for (const reply of replyById.values()) {
+    rows.push(userBubble(stripMeetingHeader(reply.message)));
+    rows.push(agentBubble(agentForSource(reply.source), reply.reply, turnBadge(reply)));
   }
 
-  function stopTimers() {
-    if (state.roomTimer) window.clearInterval(state.roomTimer);
-    if (state.orderTimer) window.clearTimeout(state.orderTimer);
-    state.roomTimer = null;
-    state.orderTimer = null;
-  }
+  box.innerHTML = rows.length
+    ? rows.join("")
+    : `<p class="empty-note">아직 지시가 없어요. 아래에 궁금한 걸 적어보세요.</p>`;
+  scrollToBottom(box);
 
-  function logout() {
-    clearSession();
-    try {
-      sessionStorage.removeItem(KEY_ORDER);
-    } catch (error) {
-      /* ignore */
-    }
-    stopTimers();
-    state.order = null;
-    state.feed = [];
-    state.feedSignature = "";
-    if (window.google && window.google.accounts && window.google.accounts.id) {
-      try {
-        window.google.accounts.id.disableAutoSelect();
-      } catch (error) {
-        /* ignore */
+  // 화면에 표시한 답변은 ack 해서 다시 폴링되지 않게 한다.
+  if (!$("panel-office").hidden) {
+    for (const reply of replies) {
+      if (!officeShownReplies.has(reply.id)) {
+        officeShownReplies.add(reply.id);
+        api("/api/muse-chat/ack", {
+          method: "POST",
+          body: JSON.stringify({ id: reply.id }),
+        }).catch(() => officeShownReplies.delete(reply.id));
       }
     }
-    showLogin("로그아웃했어요.");
   }
+}
 
-  /* ────────────────────────────── 탭 ────────────────────────────── */
-
-  function switchTab(tab) {
-    state.tab = tab === "room" ? "room" : "orders";
-    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
-      var active = button.dataset.tab === state.tab;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-selected", active ? "true" : "false");
-    });
-    els.panelOrders.hidden = state.tab !== "orders";
-    els.panelRoom.hidden = state.tab !== "room";
-    if (state.tab === "room") {
-      loadFeed();
-      window.requestAnimationFrame(function () {
-        scrollFeedToBottom(true);
-      });
-    }
-  }
-
-  /* ────────────────────────────── 비서실 지시 ────────────────────────────── */
-
-  function renderTarget() {
-    Array.prototype.forEach.call(els.targetSelector.querySelectorAll(".seg"), function (button) {
-      var active = button.dataset.target === state.target;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-checked", active ? "true" : "false");
-    });
-    els.orderHint.textContent =
-      state.target === "pickle"
-        ? "피클이 실행과 생활 기록을 맡아요."
-        : "뮤즈가 기획과 아이디어를 맡아요.";
-    els.orderInput.placeholder =
-      state.target === "pickle"
-        ? "예: 성경 필사 다음 두 절 적어 줘"
-        : "예: 다음 주 화요일 저녁 일정 비워 줘";
-  }
-
-  function restoreOrder() {
-    var stored = null;
-    try {
-      stored = JSON.parse(sessionStorage.getItem(KEY_ORDER) || "null");
-    } catch (error) {
-      stored = null;
-    }
-    if (!stored || !stored.id) {
-      state.order = null;
-      renderOrderThread();
-      return;
-    }
-    if (stored.status === "pending" && Date.now() - (stored.sentAt || 0) > 86400000) {
-      stored.status = "failed";
-    }
-    state.order = stored;
-    renderOrderThread();
-    if (stored.status === "pending") {
-      setStatus(els.orderStatus, "답변을 기다리는 중이에요 · 25초마다 확인해요");
-      state.orderTimer = window.setTimeout(checkOrderAnswer, FIRST_CHECK_MS);
-    }
-  }
-
-  function persistOrder() {
-    try {
-      if (state.order) sessionStorage.setItem(KEY_ORDER, JSON.stringify(state.order));
-      else sessionStorage.removeItem(KEY_ORDER);
-    } catch (error) {
-      /* ignore */
-    }
-  }
-
-  function orderBubble() {
-    var order = state.order;
-    var block = create("article", "chat-block");
-    block.dataset.id = order.id || "";
-
-    var row = create("div", "msg msg--user");
-    var body = create("div", "msg-body");
-    var meta = create("div", "msg-name");
-    meta.appendChild(create("span", "", "나"));
-    meta.appendChild(
-      create("span", "turn-badge", order.target === "pickle" ? "피클에게" : "뮤즈에게")
-    );
-    if (order.sentAt) meta.appendChild(create("span", "msg-time", timeText(new Date(order.sentAt).toISOString())));
-    body.appendChild(meta);
-    body.appendChild(create("div", "bubble bubble--user", order.question));
-    row.appendChild(body);
-    block.appendChild(row);
-    return block;
-  }
-
-  function renderOrderThread() {
-    var wrap = els.orderThread;
-    wrap.textContent = "";
-    var order = state.order;
-    if (!order) {
-      var empty = create("div", "empty-state");
-      empty.appendChild(create("span", "emoji", "🗒️"));
-      empty.appendChild(create("p", "", "아직 지시가 없어요. 위에 한 가지를 적어 보내면 답이 여기에 쌓여요."));
-      wrap.appendChild(empty);
-      return;
-    }
-
-    wrap.appendChild(orderBubble());
-    var speaker = order.target === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
-
-    if (order.status === "answered") {
-      wrap.appendChild(assistantNode(speaker, order.reply || "(빈 답변)", null));
-    } else if (order.status === "pending") {
-      wrap.appendChild(typingNode(speaker, "답변을 준비하고 있어요"));
-    } else {
-      var failed = create("div", "status-bar");
-      failed.textContent = "답변을 받지 못했어요. 다시 지시해 주세요.";
-      wrap.appendChild(failed);
-    }
-  }
-
-  function sendOrder(event) {
-    event.preventDefault();
-    var text = els.orderInput.value.trim();
-    if (!text || state.busy) return;
-
-    state.busy = true;
-    setBusy(els.orderSend, true);
-    api("/api/muse-chat/send", {
+async function sendOffice(event) {
+  event.preventDefault();
+  const input = $("office-input");
+  const message = input.value.trim();
+  if (!message) return;
+  const source = officeTarget === "pickle" ? "pickle" : "web";
+  input.value = "";
+  try {
+    const item = await api("/api/muse-chat/send", {
       method: "POST",
-      body: { message: text, target: state.target }
-    })
-      .then(function (data) {
-        els.orderInput.value = "";
-        state.order = {
-          id: (data.item && data.item.id) || "",
-          question: text,
-          target: state.target,
-          sentAt: Date.now(),
-          status: "pending",
-          reply: ""
-        };
-        persistOrder();
-        renderOrderThread();
-        setStatus(els.orderStatus, "답변을 기다리는 중이에요 · 25초마다 확인해요");
-        if (els.orderStatus.scrollIntoView) {
-          els.orderStatus.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        }
-        if (state.orderTimer) window.clearTimeout(state.orderTimer);
-        state.orderTimer = window.setTimeout(checkOrderAnswer, FIRST_CHECK_MS);
-      })
-      .catch(function (error) {
-        reportError(error);
-      })
-      .then(function () {
-        state.busy = false;
-        setBusy(els.orderSend, false);
-      });
-  }
-
-  function checkOrderAnswer() {
-    var order = state.order;
-    if (!order || order.status !== "pending") return;
-
-    api("/api/muse-chat/replies?limit=100")
-      .then(function (data) {
-        var items = (data && data.items) || [];
-        var found = null;
-        for (var i = 0; i < items.length; i += 1) {
-          if (items[i].id === order.id && items[i].status === "done") {
-            found = items[i];
-            break;
-          }
-        }
-        if (!found) return false;
-        order.status = "answered";
-        order.reply = found.reply || "(빈 답변)";
-        order.answeredAt = found.replied_at || null;
-        persistOrder();
-        renderOrderThread();
-        setStatus(els.orderStatus, null);
-        return api("/api/muse-chat/ack", { method: "POST", body: { id: order.id } }).catch(
-          function () {
-            /* 확인 표시 실패는 조용히 넘어간다 */
-          }
-        );
-      })
-      .catch(function (error) {
-        reportError(error);
-      })
-      .then(function () {
-        if (state.order && state.order.status === "pending") {
-          state.orderTimer = window.setTimeout(checkOrderAnswer, ORDER_POLL_MS);
-        }
-      });
-  }
-
-  /* ────────────────────────────── 에이전트 채팅방 ────────────────────────────── */
-
-  function restoreRoomPrefs() {
-    try {
-      var mode = sessionStorage.getItem(KEY_MODE);
-      if (mode === "meeting" || mode === "single") state.mode = mode;
-      var turns = Number(sessionStorage.getItem(KEY_TURNS));
-      if (ALLOWED_TURNS.indexOf(turns) !== -1) state.turns = turns;
-    } catch (error) {
-      /* ignore */
-    }
-  }
-
-  function setMode(mode) {
-    state.mode = mode === "meeting" ? "meeting" : "single";
-    try {
-      sessionStorage.setItem(KEY_MODE, state.mode);
-    } catch (error) {
-      /* ignore */
-    }
-    renderModeUI();
-  }
-
-  function setTurns(turns) {
-    var value = Number(turns);
-    state.turns = ALLOWED_TURNS.indexOf(value) !== -1 ? value : 4;
-    try {
-      sessionStorage.setItem(KEY_TURNS, String(state.turns));
-    } catch (error) {
-      /* ignore */
-    }
-    renderModeUI();
-  }
-
-  function renderModeUI() {
-    Array.prototype.forEach.call(els.modeSelector.querySelectorAll(".seg"), function (button) {
-      var active = button.dataset.mode === state.mode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-checked", active ? "true" : "false");
+      body: JSON.stringify({ message, source, meeting_turns: 1 }),
     });
+    officeSent.set(item.id, item);
+    $("office-status").textContent = "";
+    refreshReplies();
+  } catch {
+    $("office-status").textContent = "전송에 실패했어요. 다시 시도해 주세요.";
+    input.value = message;
+  }
+}
 
-    var meeting = state.mode === "meeting";
-    els.turnRow.hidden = !meeting;
-    Array.prototype.forEach.call(els.turnRow.querySelectorAll(".pill"), function (button) {
-      var active = Number(button.dataset.turns) === state.turns;
-      button.setAttribute("aria-checked", active ? "true" : "false");
-    });
+// ---------------------------------------------------------------------------
+// 에이전트 채팅방 (28초 피드 동기화)
+// ---------------------------------------------------------------------------
 
-    els.roomHint.classList.toggle("is-meeting", meeting);
-    if (meeting) {
-      els.roomHint.textContent =
-        "메타 뮤즈 → 피클AI 순서로 " +
-        state.turns +
-        "턴 회의를 열어요. 마지막 답변까지 자동으로 이어져요.";
-      els.roomInput.placeholder = "회의 주제 (예: 다음 주 계획 · " + state.turns + "턴)";
+function stripMeetingHeader(message) {
+  return String(message ?? "").replace(
+    /^\[자동 회의 \d+\/\d+\]\s*(주제:\s*)?/,
+    ""
+  );
+}
+
+async function refreshFeed() {
+  if (!sessionToken()) return;
+  try {
+    const data = await api("/api/agent-chat/feed");
+    renderFeed(data.items || []);
+  } catch {
+    /* 다음 폴링에서 재시도 */
+  }
+}
+
+function renderFeed(items) {
+  const box = $("room-messages");
+  const rows = [];
+  let waiting = false;
+
+  for (const item of items) {
+    const agent = agentForSource(item.source);
+    const isMeeting = item.meeting_id && item.meeting_turns >= 2;
+
+    if (isMeeting && item.turn_index >= 2) {
+      // 릴레이 전달문은 노란 말풍선 대신 가운데 한 줄 배지로 접는다.
+      const label =
+        item.status === "pending"
+          ? `🤝 회의 ${item.turn_index}/${item.meeting_turns} · ${agent.name}에게 전달 중`
+          : `🤝 회의 ${item.turn_index}/${item.meeting_turns} · ${agent.name} 답변`;
+      rows.push(`<div class="relay-badge">${escapeHtml(label)}</div>`);
     } else {
-      els.roomHint.textContent = "뮤즈에게 1회 질문해요. 답이 오면 이 대화에 남아요.";
-      els.roomInput.placeholder = "뮤즈에게 한 가지 물어보기";
-    }
-  }
-
-  function startRoomSync() {
-    if (state.roomTimer) window.clearInterval(state.roomTimer);
-    state.roomTimer = window.setInterval(function () {
-      loadFeed({ silent: true });
-    }, ROOM_SYNC_MS);
-  }
-
-  function feedSignature(items) {
-    return items
-      .map(function (item) {
-        return [
-          item.id,
-          item.status,
-          item.acked ? 1 : 0,
-          item.reply ? String(item.reply).length : 0,
-          item.turn_index,
-          item.turns_left
-        ].join(":");
-      })
-      .join("|");
-  }
-
-  function loadFeed(options) {
-    var opts = options || {};
-    return api("/api/agent-chat/feed?limit=100")
-      .then(function (data) {
-        var items = (data && data.items) || [];
-        var signature = feedSignature(items);
-        var changed = signature !== state.feedSignature;
-        state.feed = items;
-        state.feedSignature = signature;
-        if (changed) renderFeed();
-        updateRoomStatus();
-        if (state.tab === "room" && changed) scrollFeedToBottom(false);
-        if (!opts.silent) setConnection("ok");
-        return items;
-      })
-      .catch(function (error) {
-        if (!opts.silent) reportError(error);
-        if (state.tab === "room") {
-          setStatus(els.roomStatus, "서버에 연결하지 못했어요 · 잠시 뒤 다시 확인해요");
-        }
-        return [];
-      });
-  }
-
-  function scrollFeedToBottom(force) {
-    var feed = els.feed;
-    var nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
-    if (force || nearBottom) feed.scrollTop = feed.scrollHeight;
-  }
-
-  function cleanMessage(item) {
-    var raw = String(item.message || "");
-    if (MEETING_PREFIX.test(raw)) return raw.replace(MEETING_PREFIX, "").trim();
-    return raw.trim();
-  }
-
-  function meetingBadge(turn, maxTurns) {
-    return create("span", "turn-badge", turn + "/" + maxTurns);
-  }
-
-  function assistantNode(speaker, text, turnInfo) {
-    var row = create("div", "msg msg--assistant");
-    var avatar = create("div", "avatar avatar--" + speaker.key, speaker.emoji);
-    avatar.setAttribute("aria-hidden", "true");
-    var body = create("div", "msg-body");
-    var meta = create("div", "msg-name");
-    meta.appendChild(create("span", "", speaker.name));
-    if (turnInfo) meta.appendChild(meetingBadge(turnInfo.turn, turnInfo.maxTurns));
-    body.appendChild(meta);
-    body.appendChild(create("div", "bubble bubble--" + speaker.key, text));
-    row.appendChild(avatar);
-    row.appendChild(body);
-    return row;
-  }
-
-  function typingNode(speaker, label) {
-    var row = create("div", "msg msg--assistant");
-    var avatar = create("div", "avatar avatar--" + speaker.key, speaker.emoji);
-    avatar.setAttribute("aria-hidden", "true");
-    var body = create("div", "msg-body");
-    var meta = create("div", "msg-name");
-    meta.appendChild(create("span", "", speaker.name + " · 답변 준비 중"));
-    body.appendChild(meta);
-    var typing = create("div", "typing");
-    var dots = create("span", "dots");
-    dots.appendChild(create("span"));
-    dots.appendChild(create("span"));
-    dots.appendChild(create("span"));
-    typing.appendChild(dots);
-    typing.appendChild(create("span", "", label || "다음 답변을 기다려요"));
-    body.appendChild(typing);
-    row.appendChild(avatar);
-    row.appendChild(body);
-    return row;
-  }
-
-  function relayNode(speaker, turn, maxTurns) {
-    var row = create("div", "relay-row");
-    var badge = create("div", "relay-badge");
-    badge.textContent = "🤝 회의 " + turn + "/" + maxTurns + " · " + speaker.name + "에게 전달 중";
-    badge.title = "회의 " + turn + "/" + maxTurns + " · " + speaker.name + "에게 전달";
-    row.appendChild(badge);
-    return row;
-  }
-
-  function userNode(item, meeting) {
-    var row = create("div", "msg msg--user");
-    var body = create("div", "msg-body");
-    var meta = create("div", "msg-name");
-    meta.appendChild(create("span", "", "나"));
-    if (meeting) meta.appendChild(meetingBadge(Number(item.turn_index) || 1, Number(item.max_turns) || 1));
-    else meta.appendChild(create("span", "turn-badge", item.source === "pickle" ? "피클에게" : "뮤즈에게"));
-    if (item.created_at) meta.appendChild(create("span", "msg-time", timeText(item.created_at)));
-    body.appendChild(meta);
-    body.appendChild(create("div", "bubble bubble--user", cleanMessage(item)));
-    row.appendChild(body);
-    return row;
-  }
-
-  function feedItemNode(item) {
-    var block = create("article", "chat-block");
-    block.dataset.id = item.id || "";
-
-    var turn = Number(item.turn_index) || 1;
-    var maxTurns = Number(item.max_turns) || 1;
-    var meeting = Boolean(item.meeting_id) && maxTurns > 1;
-    var responder = item.source === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
-
-    if (meeting && turn > 1) {
-      block.appendChild(relayNode(responder, turn, maxTurns));
-    } else {
-      block.appendChild(userNode(item, meeting));
+      // 1회 질문, 또는 회의 1턴: "[자동 회의 n/m] 주제:" 헤더를 떼고 주제만 표시
+      rows.push(userBubble(stripMeetingHeader(item.message), turnBadge(item)));
     }
 
-    if (item.reply) {
-      block.appendChild(assistantNode(responder, item.reply, meeting ? { turn: turn, maxTurns: maxTurns } : null));
+    if (item.status === "done" && item.reply) {
+      rows.push(agentBubble(agent, item.reply, turnBadge(item)));
     } else if (item.status === "pending") {
-      block.appendChild(typingNode(responder, "다음 답변을 기다려요"));
-    }
-    return block;
-  }
-
-  function renderFeed() {
-    var feed = els.feed;
-    var atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
-    feed.textContent = "";
-
-    if (!state.feed.length) {
-      var empty = create("div", "empty-state");
-      empty.appendChild(create("span", "emoji", "💬"));
-      empty.appendChild(
-        create(
-          "p",
-          "",
-          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈와 이어집니다."
-        )
-      );
-      feed.appendChild(empty);
-      applyTidyState();
-      return;
-    }
-
-    var fragment = document.createDocumentFragment();
-    state.feed.forEach(function (item) {
-      if (item && item.id) fragment.appendChild(feedItemNode(item));
-    });
-    feed.appendChild(fragment);
-    applyTidyState();
-    if (atBottom) feed.scrollTop = feed.scrollHeight;
-  }
-
-  function updateRoomStatus() {
-    var pending = state.feed.filter(function (item) {
-      return item.status === "pending";
-    }).length;
-    if (pending > 0) {
-      setStatus(
-        els.roomStatus,
-        "다음 답변을 기다려요 · 대기 " + pending + "건 · 28초마다 새로 확인해요"
-      );
-    } else {
-      setStatus(els.roomStatus, "마지막 확인 " + clockText(new Date()));
-    }
-    var badge = els.roomBadge;
-    if (pending > 0) {
-      badge.textContent = String(pending);
-      badge.hidden = false;
-    } else {
-      badge.hidden = true;
+      waiting = true;
     }
   }
 
-  function applyTidyState() {
-    els.feed.classList.toggle("is-tidy", state.tidy);
-    els.tidyBtn.disabled = state.tidy;
-    els.restoreBtn.disabled = !state.tidy;
-  }
+  box.innerHTML = rows.length
+    ? rows.join("")
+    : `<p class="empty-note">아직 대화가 없어요. 질문이나 회의 주제를 던져보세요.</p>`;
+  $("room-status").textContent = waiting ? "다음 답변을 기다려요" : "";
+  scrollToBottom(box);
+}
 
-  function sendRoomMessage(event) {
-    event.preventDefault();
-    var text = els.roomInput.value.trim();
-    if (!text || state.busy) return;
+function applyRoomMode() {
+  document.querySelectorAll(".mode-button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === roomMode);
+  });
+  document.querySelectorAll(".turn-pill").forEach((pill) => {
+    pill.classList.toggle("active", Number(pill.dataset.turns) === meetingTurns);
+  });
+  const meeting = roomMode === "meeting";
+  $("turn-pills").hidden = !meeting;
+  $("room-input").placeholder = meeting
+    ? `회의 주제를 적어주세요 (두 AI가 총 ${meetingTurns}번 주고받아요)`
+    : "궁금한 걸 적어주세요";
+  $("room-guide").textContent = meeting
+    ? `🤝 자동 회의: 메타 뮤즈부터 시작해 피클AI와 번갈아 총 ${meetingTurns}턴 논의해요.`
+    : "💬 1회 질문: 메타 뮤즈가 한 번 답해요. 피클AI에게 묻려면 비서실 지시 탭을 쓰세요.";
+}
 
-    var meeting = state.mode === "meeting";
-    state.busy = true;
-    setBusy(els.roomSend, true);
-
-    api("/api/muse-chat/send", {
+async function sendRoom(event) {
+  event.preventDefault();
+  const input = $("room-input");
+  const message = input.value.trim();
+  if (!message) return;
+  const meeting = roomMode === "meeting";
+  input.value = "";
+  try {
+    await api("/api/muse-chat/send", {
       method: "POST",
-      body: {
-        message: text,
-        source: "web",
-        meeting_turns: meeting ? state.turns : 1
-      }
-    })
-      .then(function (data) {
-        els.roomInput.value = "";
-        if (data && data.item) {
-          state.feed = state.feed.concat([data.item]);
-          state.feedSignature = "";
-          renderFeed();
-          window.requestAnimationFrame(function () {
-            scrollFeedToBottom(true);
-          });
-          updateRoomStatus();
-        }
-        return loadFeed();
-      })
-      .catch(function (error) {
-        reportError(error);
-      })
-      .then(function () {
-        state.busy = false;
-        setBusy(els.roomSend, false);
-      });
+      body: JSON.stringify({
+        message,
+        source: meeting ? "agent-room" : "web",
+        meeting_turns: meeting ? meetingTurns : 1,
+      }),
+    });
+    $("room-status").textContent = "다음 답변을 기다려요";
+    refreshFeed();
+  } catch {
+    $("room-status").textContent = "전송에 실패했어요. 다시 시도해 주세요.";
+    input.value = message;
   }
+}
 
-  /* ────────────────────────────── 이벤트 연결 ────────────────────────────── */
+// ---------------------------------------------------------------------------
+// 폴링 / 이벤트 연결
+// ---------------------------------------------------------------------------
 
-  function bindEvents() {
-    els.logoutBtn.addEventListener("click", logout);
+function startPolling() {
+  stopPolling();
+  repliesTimer = setInterval(refreshReplies, REPLIES_POLL_MS);
+  feedTimer = setInterval(refreshFeed, FEED_POLL_MS);
+}
 
-    Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
-      button.addEventListener("click", function () {
-        switchTab(button.dataset.tab);
-      });
+function stopPolling() {
+  if (repliesTimer) clearInterval(repliesTimer);
+  if (feedTimer) clearInterval(feedTimer);
+  repliesTimer = feedTimer = null;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("tab-office").addEventListener("click", () => switchTab("office"));
+  $("tab-room").addEventListener("click", () => switchTab("room"));
+  $("logout-button").addEventListener("click", () => logout());
+  $("office-form").addEventListener("submit", sendOffice);
+  $("room-form").addEventListener("submit", sendRoom);
+
+  document.querySelectorAll(".target-button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      officeTarget = btn.dataset.target;
+      document.querySelectorAll(".target-button").forEach((b) =>
+        b.classList.toggle("active", b === btn)
+      );
     });
+  });
 
-    els.targetSelector.addEventListener("click", function (event) {
-      var button = event.target.closest(".seg");
-      if (!button || !button.dataset.target) return;
-      state.target = button.dataset.target;
-      renderTarget();
+  document.querySelectorAll(".mode-button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      roomMode = btn.dataset.mode;
+      sessionStorage.setItem(MODE_KEY, roomMode);
+      applyRoomMode();
     });
+  });
 
-    els.orderForm.addEventListener("submit", sendOrder);
-    els.orderInput.addEventListener("keydown", function (event) {
-      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") sendOrder(event);
+  document.querySelectorAll(".turn-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      meetingTurns = Number(pill.dataset.turns);
+      sessionStorage.setItem(TURNS_KEY, String(meetingTurns));
+      applyRoomMode();
     });
+  });
 
-    els.modeSelector.addEventListener("click", function (event) {
-      var button = event.target.closest(".seg");
-      if (!button || !button.dataset.mode) return;
-      setMode(button.dataset.mode);
-    });
-
-    els.turnRow.addEventListener("click", function (event) {
-      var button = event.target.closest(".pill");
-      if (!button || !button.dataset.turns) return;
-      setTurns(button.dataset.turns);
-    });
-
-    els.roomForm.addEventListener("submit", sendRoomMessage);
-    els.roomInput.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        sendRoomMessage(event);
-      }
-    });
-
-    els.tidyBtn.addEventListener("click", function () {
-      state.tidy = true;
-      applyTidyState();
-      toast("화면에서만 정리했어요 · 서버 기록은 그대로예요");
-    });
-
-    els.restoreBtn.addEventListener("click", function () {
-      state.tidy = false;
-      applyTidyState();
-      toast("정리하기 전 화면으로 되돌렸어요");
-    });
-
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible" && state.session) {
-        loadFeed({ silent: true });
-        if (state.order && state.order.status === "pending") checkOrderAnswer();
-      }
-    });
-  }
-
-  function bindElements() {
-    els.loginScreen = el("login-screen");
-    els.dashboardEl = el("dashboard");
-    els.googleSlot = el("google-signin");
-    els.loginHint = el("login-hint");
-    els.loginError = el("login-error");
-    els.connectionState = el("connection-state");
-    els.userChip = el("user-chip");
-    els.userAvatar = el("user-avatar");
-    els.userName = el("user-name");
-    els.logoutBtn = el("logout-btn");
-    els.panelOrders = el("tab-orders");
-    els.panelRoom = el("tab-room");
-    els.targetSelector = el("target-selector");
-    els.orderForm = el("order-form");
-    els.orderInput = el("order-input");
-    els.orderHint = el("order-hint");
-    els.orderSend = el("order-send");
-    els.orderStatus = el("order-status");
-    els.orderThread = el("order-thread");
-    els.feed = el("feed");
-    els.roomBadge = el("room-badge");
-    els.tidyBtn = el("tidy-btn");
-    els.restoreBtn = el("restore-btn");
-    els.modeSelector = el("mode-selector");
-    els.turnRow = el("turn-row");
-    els.roomForm = el("room-form");
-    els.roomInput = el("room-input");
-    els.roomSend = el("room-send");
-    els.roomHint = el("room-hint");
-    els.roomStatus = el("room-status");
-    els.toast = el("toast");
-  }
-
-  function boot() {
-    bindElements();
-    bindEvents();
-    if (!RELAY) {
-      showLogin();
-    } else if (restoreSession()) {
-      enterDashboard();
-    } else {
-      showLogin();
-    }
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", boot);
-  } else {
-    boot();
-  }
-})();
+  if (sessionToken()) showApp();
+  else initGoogleSignIn();
+});

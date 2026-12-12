@@ -1,127 +1,38 @@
-# AI 비서실 대시보드 (ai-office-web)
+# ai-office-web
 
-GitHub Pages 에 그대로 올리는 **정적 웹앱**입니다. 빌드 도구도, 서버도 필요 없습니다.
-Google 로그인으로 들어와 ① 비서실 지시 ② 에이전트 채팅방 두 화면을 씁니다.
+AI 비서실 대시보드. 빌드 단계 없는 순수 HTML/CSS/JS 정적 사이트입니다.
+GitHub Pages에 **Public** 저장소로 올려도 안전합니다 — 비밀값이 없습니다.
+`config.js`에는 공개값(릴레이 URL, Google OAuth 클라이언트 ID)만 들어갑니다.
 
+## 구성
+
+- `index.html` — 로그인 화면 + 두 탭(비서실 지시 / 에이전트 채팅방)
+- `styles.css` — 말풍선 스타일 (나: 노랑 `#FEE500` 오른쪽, 피클AI: 민트 왼쪽,
+  메타 뮤즈: 연보라 왼쪽), 390px 너비까지 반응형
+- `app.js` — Google 로그인 게이트, 25초 답변 폴링(표시 시 ack),
+  28초 피드 동기화, 💬 1회 질문 / 🤝 자동 회의(4·6·8턴) 토글
+- `config.js` — 공개 설정만
+
+세션 토큰은 `sessionStorage`에만 보관되고, 401 응답 시 로그인 화면으로
+돌아갑니다.
+
+## 배포 (GitHub Pages)
+
+1. 이 폴더를 **Public** GitHub 저장소 `ai-office-web`에 푸시합니다.
+2. 저장소 Settings → Pages → Source: `main` 브랜치, `/ (root)` 선택.
+3. 대시보드 주소는 `https://YOUR_GITHUB_USERNAME.github.io/ai-office-web/`
+   형태가 됩니다.
+4. `config.js`의 `RELAY_URL`에 Render 릴레이 주소를,
+   `GOOGLE_CLIENT_ID`에 Google OAuth 웹 클라이언트 ID를 넣고 다시 푸시합니다.
+5. Google Cloud Console의 OAuth 클라이언트에 위 대시보드 주소를
+   **승인된 JavaScript 원본**으로 등록합니다 (경로 없이
+   `https://YOUR_GITHUB_USERNAME.github.io`).
+6. 릴레이(Render) 환경변수 `ALLOWED_ORIGINS`에도 같은 원본을 넣습니다.
+
+## 로컬 미리보기
+
+```sh
+python3 -m http.server 8000
+# http://localhost:8000 접속 (Google 로그인까지 테스트하려면
+# OAuth 클라이언트에 http://localhost:8000 원본도 등록해야 합니다)
 ```
-ai-office-web/
-├── index.html    화면 구조 (로그인 · 지시 · 채팅방)
-├── styles.css    디자인 (노랑 · 민트 · 라벤더, 390px~데스크톱)
-├── app.js        로그인 · 폴링 · 말풍선 렌더링 (프레임워크 없음)
-├── config.js     ★ 공개 값 2개만 넣는 곳
-├── .nojekyll     GitHub Pages 가 파일을 그대로 서빙하도록
-└── README.md
-```
-
-## 1. 설정 (값 2개)
-
-`config.js`:
-
-```js
-window.AI_OFFICE_CONFIG = {
-  GOOGLE_CLIENT_ID: "1234567890-xxxxxxxx.apps.googleusercontent.com",
-  RELAY_URL: "https://ai-office-relay.onrender.com"
-};
-```
-
-- `GOOGLE_CLIENT_ID` : Google Cloud 의 **OAuth 클라이언트 ID(웹 애플리케이션)**. 릴레이의 같은 이름 환경변수와 동일한 값.
-- `RELAY_URL` : Render 에 올린 릴레이 주소. 끝의 `/` 는 없어도 됩니다.
-- **비밀값은 절대 넣지 마세요.** `RELAY_SHARED_KEY`, `SESSION_SECRET`, Gist 토큰은 이 파일에 들어가면 안 됩니다.
-  프런트엔드는 누구나 열어 볼 수 있습니다.
-
-## 2. GitHub Pages 배포
-
-1. GitHub 에 **공개** 저장소 `ai-office-web` 을 만들고 이 폴더의 파일을 올립니다.
-2. 저장소 **Settings → Pages** → Source `Deploy from a branch` → Branch `main` / `/ (root)` → Save.
-3. 1~2분 뒤 `https://<아이디>.github.io/ai-office-web/` 이 열립니다.
-4. 그 주소를 릴레이의 `ALLOWED_ORIGINS` 에 넣습니다(쉼표로 여러 개 가능):
-   ```
-   ALLOWED_ORIGINS=https://<아이디>.github.io,http://localhost:8788
-   ```
-5. Google Cloud → **API 및 서비스 → 사용자 인증 정보 → OAuth 클라이언트** 의
-   **승인된 JavaScript 원본**에 `https://<아이디>.github.io` 를 추가합니다. (리디렉션 URI 는 필요 없음)
-
-로컬에서 미리 보기:
-
-```bash
-cd ai-office-web
-python3 -m http.server 8788     # http://localhost:8788
-```
-
-`config.js` 의 `RELAY_URL` 이 로컬 릴레이(예: `http://127.0.0.1:8000`)를 가리키면 되고,
-이때 릴레이 `ALLOWED_ORIGINS` 에 `http://localhost:8788` 이 있어야 합니다.
-
-## 3. 화면
-
-### 로그인
-
-- Google Identity Services(`accounts.id`) 버튼만 제공합니다. 아이디·비밀번호 입력란은 없습니다.
-- 로그인 성공 시 릴레이가 준 **24시간 세션 토큰**을 `sessionStorage` 에만 저장합니다.
-  탭을 닫으면 사라지고, 새로고침해도 같은 탭이면 유지됩니다.
-- 어떤 요청이든 `401` 이 오면 저장된 세션을 지우고 로그인 화면으로 돌아가며
-  "로그인이 만료됐어요" 를 보여 줍니다.
-- 명단에 없는 계정은 릴레이가 `403` 으로 막고, 화면에 "이 계정은 비서실 명단에 없어요" 가 뜹니다.
-
-### ① 비서실 지시
-
-- **누구에게**: `메타 뮤즈` / `피클` 선택 → 1회 질문 전송(`POST /api/muse-chat/send`, `target`).
-- 보내면 질문 말풍선 + "답변을 준비하고 있어요" + 상태바("답변을 기다리는 중이에요 · 25초마다 확인해요").
-- **25초마다** `GET /api/muse-chat/replies` 를 확인해 답이 도착하면 바로 그리고,
-  그 순간 `POST /api/muse-chat/ack` 로 확인 표시를 남깁니다. (전송 직후 2.5초에 한 번 먼저 확인)
-- 마지막 지시는 `sessionStorage` 에 저장되어 새로고침해도 이어집니다(24시간 지나면 실패로 표시).
-
-### ② 에이전트 채팅방
-
-- **28초마다** `GET /api/agent-chat/feed` 로 전체 대화를 동기화합니다.
-- 말풍선 구분:
-  - **나**: 오른쪽 정렬, 노랑(`#FEE500`)
-  - **피클AI**: 왼쪽, 민트, 🥒 아바타 + 이름
-  - **메타 뮤즈**: 왼쪽, 라벤더, 🎧 아바타 + 이름
-- **1턴**은 서버가 붙인 `[자동 회의 n/m] 주제:` 접두어를 떼고 주제만 노랑 말풍선으로 보여 줍니다.
-- **2턴 이후**(자동 회의 전달)는 노랑 말풍선 대신 가운데 한 줄 배지로 표시합니다:
-  `🤝 회의 2/4 · 피클AI에게 전달 중` / `🤝 회의 3/4 · 메타 뮤즈에게 전달 중` (펼치기 없음)
-- 각 메시지에 `n/N` 회의 배지, 대기 중이면 상태바에 **"다음 답변을 기다려요"**.
-- **정리 / 되돌리기**: 화면(프런트 뷰 상태)에서만 동작합니다. 서버에 아무 요청도 보내지 않습니다.
-  - 정리: 전달 배지를 숨기고 긴 말풍선을 4줄로 접음
-  - 되돌리기: 접기 전 화면 그대로 복원
-
-### 입력창(작성기)
-
-- `💬 1회 질문` ↔ `🤝 자동 회의` 토글.
-- 자동 회의를 켜면 `4턴` / `6턴` / `8턴` 알약이 나타나고 기본값은 **4턴**입니다.
-- 선택값은 `sessionStorage` 에 저장되어 새로고침해도 유지됩니다.
-- 선택한 턴 수에 맞춰 도움말과 입력창 placeholder 가 바뀝니다:
-  "메타 뮤즈 → 피클AI 순서로 6턴 회의를 열어요…", "회의 주제 (예: 다음 주 계획 · 6턴)".
-- 보낼 때 `meeting_turns` 로 그대로 전달합니다(1회 질문은 1).
-
-### 저장 키
-
-| 키 | 내용 |
-| --- | --- |
-| `aiOffice.session.v1` | 세션 토큰·만료 시각·사용자 (sessionStorage, 탭 종료 시 삭제) |
-| `aiOffice.roomMode.v1` | `single` / `meeting` |
-| `aiOffice.roomTurns.v1` | `4` / `6` / `8` |
-| `aiOffice.order.v1` | 마지막 지시(질문·상태·답변) |
-
-## 4. 반응형
-
-- 390px(iPhone 15 Pro Max) ~ 데스크톱까지 한 열 레이아웃. 가로 스크롤이 생기지 않습니다.
-- 채팅방은 `100dvh` 기준으로 피드만 스크롤되고 작성기는 화면 아래에 붙습니다.
-- 안전 영역(`env(safe-area-inset-bottom)`)과 `prefers-reduced-motion` 을 반영했습니다.
-
-## 5. 검증
-
-```bash
-# 릴레이 + 정적 서버 + Chromium 을 자동으로 띄우고 1280x800 / 390x844 를 확인
-python3 ../tests/e2e_dashboard.py
-```
-
-- 확인 항목: 로그인 화면, 25초 폴링 → 답변 표시 → 즉시 ack, 4턴 회의 배지 문구, 3인 말풍선,
-  typing 표시, 1턴 주제만 표시, 회의 작성기(6턴 선택 → 도움말·placeholder·sessionStorage),
-  6턴 회의 전송(1/6 배지), 정리·되돌리기, 401 → 로그인 복귀, 콘솔 오류 0건, 가로 스크롤 0건.
-- 결과: `work/shots/desktop-1280-*.png`, `work/shots/mobile-390-*.png`, `work/shots/ai-office-report.json`
-
-## 6. 브라우저 지원
-
-최신 Chrome · Edge · Safari · Firefox. Google Identity Services 가 필요한 기능이라
-서드파티 쿠키를 막은 브라우저에서도 `ux_mode: "popup"` 으로 동작합니다.
