@@ -13,8 +13,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="AI 비서실" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=2" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -22,7 +22,14 @@
       <!-- ───────────────────────────── 로그인 ───────────────────────────── -->
       <section id="login-screen" class="screen login-screen">
         <div class="login-card">
-          <div class="brand-mark" aria-hidden="true">🏢</div>
+          <img
+            class="brand-mark"
+            src="icon-192.png?v=2"
+            width="64"
+            height="64"
+            alt=""
+            aria-hidden="true"
+          />
           <h1 class="login-title">AI 비서실</h1>
           <p class="login-sub">피클과 메타 뮤즈가 함께 일하는<br />나만의 사무실</p>
 
@@ -39,7 +46,14 @@
       <section id="dashboard" class="screen dashboard" hidden>
         <header class="topbar">
           <div class="topbar-left">
-            <span class="brand-mark small" aria-hidden="true">🏢</span>
+            <img
+              class="brand-mark small"
+              src="icon-192.png?v=2"
+              width="38"
+              height="38"
+              alt=""
+              aria-hidden="true"
+            />
             <div class="topbar-titles">
               <h1>AI 비서실</h1>
               <p class="connection" id="connection-state">
