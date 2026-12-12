@@ -1,0 +1,34 @@
+{
+  "id": "/ai-office-web/",
+  "name": "AI 비서실",
+  "short_name": "AI 비서실",
+  "description": "피클과 메타 뮤즈가 함께 일하는 AI 비서실 대시보드",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/ai-office-web/",
+  "scope": "/ai-office-web/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F8FA",
+  "theme_color": "#FEE500",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
