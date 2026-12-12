@@ -5,12 +5,22 @@ Google 로그인으로 들어와 ① 비서실 지시 ② 에이전트 채팅방
 
 ```
 ai-office-web/
-├── index.html    화면 구조 (로그인 · 지시 · 채팅방)
-├── styles.css    디자인 (노랑 · 민트 · 라벤더, 390px~데스크톱)
-├── app.js        로그인 · 폴링 · 말풍선 렌더링 (프레임워크 없음)
-├── config.js     ★ 공개 값 2개만 넣는 곳
-├── .nojekyll     GitHub Pages 가 파일을 그대로 서빙하도록
+├── index.html              화면 구조 (로그인 · 지시 · 채팅방)
+├── styles.css              디자인 (노랑 · 민트 · 라벤더, 390px~데스크톱)
+├── app.js                  로그인 · 폴링 · 말풍선 렌더링 (프레임워크 없음)
+├── config.js               ★ 공개 값 2개만 넣는 곳
+├── manifest.webmanifest    홈 화면 앱(PWA) 정보 — 이름 · standalone · 아이콘
+├── apple-touch-icon.png    아이폰 홈 화면 아이콘 180x180
+├── icon-192.png            PWA 아이콘 192x192
+├── icon-512.png            PWA 아이콘 512x512
+├── .nojekyll               GitHub Pages 가 파일을 그대로 서빙하도록
 └── README.md
+```
+
+아이콘은 `../tests/make_icons.py` (Pillow) 로 다시 만들 수 있습니다:
+
+```bash
+python3 ../tests/make_icons.py   # apple-touch-icon / icon-192 / icon-512 생성
 ```
 
 ## 1. 설정 (값 2개)
@@ -51,7 +61,25 @@ python3 -m http.server 8788     # http://localhost:8788
 `config.js` 의 `RELAY_URL` 이 로컬 릴레이(예: `http://127.0.0.1:8000`)를 가리키면 되고,
 이때 릴레이 `ALLOWED_ORIGINS` 에 `http://localhost:8788` 이 있어야 합니다.
 
-## 3. 화면
+## 3. 아이폰 홈 화면 앱으로 쓰기 (PWA)
+
+- `manifest.webmanifest`: 이름·짧은 이름 `AI 비서실`, `display: standalone`,
+  `start_url`·`scope` `/ai-office-web/`, `theme_color` `#FEE500`, `background_color` `#F7F8FA`.
+- `index.html` head: `viewport-fit=cover`, `apple-mobile-web-app-capable=yes`,
+  `apple-mobile-web-app-status-bar-style=default`, `apple-mobile-web-app-title=AI 비서실`,
+  `theme-color #FEE500`, manifest·apple-touch-icon·icon-192 연결.
+- `styles.css`: `env(safe-area-inset-*)` 를 `--safe-top/-right/-bottom/-left` 로 두고
+  상단바·로그인·지시 탭·채팅방 작성기·토스트 여백에 반영 (세로 노치 47, 아래 홈 인디케이터 34,
+  가로 모드 좌우 47).
+
+아이폰에서 추가하는 방법:
+
+1. **Safari** 로 `https://sjsj02021.github.io/ai-office-web/` 을 연다. (인앱 브라우저에서는 안 됨)
+2. 아래 **공유** 버튼 → **홈 화면에 추가** → 이름이 `AI 비서실` 로 들어가 있는지 확인 → **추가**.
+3. 홈 화면 아이콘으로 열면 주소창 없이 전체 화면으로 뜨고, 세션은 그 창을 닫을 때까지 유지됩니다.
+4. Google 로그인 팝업이 안 뜨면 Safari 설정의 팝업 차단을 잠시 풀고 다시 시도합니다.
+
+## 4. 화면
 
 ### 로그인
 
@@ -103,17 +131,23 @@ python3 -m http.server 8788     # http://localhost:8788
 | `aiOffice.roomTurns.v1` | `4` / `6` / `8` |
 | `aiOffice.order.v1` | 마지막 지시(질문·상태·답변) |
 
-## 4. 반응형
+## 5. 반응형
 
 - 390px(iPhone 15 Pro Max) ~ 데스크톱까지 한 열 레이아웃. 가로 스크롤이 생기지 않습니다.
 - 채팅방은 `100dvh` 기준으로 피드만 스크롤되고 작성기는 화면 아래에 붙습니다.
-- 안전 영역(`env(safe-area-inset-bottom)`)과 `prefers-reduced-motion` 을 반영했습니다.
+- 안전 영역(`env(safe-area-inset-top/right/bottom/left)`)과 `prefers-reduced-motion` 을 반영했습니다.
 
-## 5. 검증
+## 6. 검증
 
 ```bash
 # 릴레이 + 정적 서버 + Chromium 을 자동으로 띄우고 1280x800 / 390x844 를 확인
 python3 ../tests/e2e_dashboard.py
+
+# 안전 영역: 아이폰 노치 값을 넣어 여백 계산과 가로 스크롤을 확인
+python3 ../tests/safe_area_check.py
+
+# 배포된 주소에서 manifest·아이콘·메타 태그가 실제로 잡히는지 확인
+python3 ../tests/live_pwa_check.py
 ```
 
 - 확인 항목: 로그인 화면, 25초 폴링 → 답변 표시 → 즉시 ack, 4턴 회의 배지 문구, 3인 말풍선,
@@ -121,7 +155,7 @@ python3 ../tests/e2e_dashboard.py
   6턴 회의 전송(1/6 배지), 정리·되돌리기, 401 → 로그인 복귀, 콘솔 오류 0건, 가로 스크롤 0건.
 - 결과: `work/shots/desktop-1280-*.png`, `work/shots/mobile-390-*.png`, `work/shots/ai-office-report.json`
 
-## 6. 브라우저 지원
+## 7. 브라우저 지원
 
 최신 Chrome · Edge · Safari · Firefox. Google Identity Services 가 필요한 기능이라
 서드파티 쿠키를 막은 브라우저에서도 `ux_mode: "popup"` 으로 동작합니다.
