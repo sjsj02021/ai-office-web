@@ -6,6 +6,6 @@
  * RELAY_URL        : Render 에 올린 릴레이 주소 (끝의 / 는 없어도 됩니다)
  */
 window.AI_OFFICE_CONFIG = {
-  GOOGLE_CLIENT_ID: "",
-  RELAY_URL: ""
+  GOOGLE_CLIENT_ID: "1069908422369-5vkf66hano74d7jfnv6qkrodup65478b.apps.googleusercontent.com",
+  RELAY_URL: "https://ai-office-relay-ce0z.onrender.com"
 };
