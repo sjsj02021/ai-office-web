@@ -14,16 +14,55 @@
   var KEY_SESSION = "aiOffice.session.v1";
   var KEY_MODE = "aiOffice.roomMode.v1";
   var KEY_TURNS = "aiOffice.roomTurns.v1";
+  var KEY_ROOM_TARGET = "aiOffice.roomTarget.v1";
   var KEY_ORDER = "aiOffice.order.v1";
 
   var ORDER_POLL_MS = 25000; // 비서실 지시: 25초 폴링
   var ROOM_SYNC_MS = 28000; // 에이전트 채팅방: 28초 동기화
   var FIRST_CHECK_MS = 2500;
-  var ALLOWED_TURNS = [4, 6, 8];
+  var ALLOWED_TURNS = [3, 6, 9];
+  var DEFAULT_TURNS = 6;
 
   var SPEAKERS = {
     pickle: { key: "pickle", name: "피클AI", emoji: "🥒" },
-    muse: { key: "muse", name: "메타 뮤즈", emoji: "🎧" }
+    muse: { key: "muse", name: "메타 뮤즈", emoji: "🎧" },
+    vooy: { key: "vooy", name: "Vooy", emoji: "⚡" }
+  };
+
+  // 릴레이 source → 화면 발화자. muse 의 source 는 "web" 이다.
+  function speakerFor(source) {
+    if (source === "pickle") return SPEAKERS.pickle;
+    if (source === "vooy") return SPEAKERS.vooy;
+    return SPEAKERS.muse;
+  }
+
+  // 1회 지시 대상 → 릴레이 source
+  function sourceForTarget(target) {
+    if (target === "pickle") return "pickle";
+    if (target === "vooy") return "vooy";
+    return "web";
+  }
+
+  function targetBadge(target) {
+    if (target === "pickle") return "피클에게";
+    if (target === "vooy") return "Vooy에게";
+    return "뮤즈에게";
+  }
+
+  // 대상별 안내 문구·입력 예시
+  var TARGET_COPY = {
+    muse: {
+      hint: "뮤즈가 기획과 아이디어를 맡아요.",
+      placeholder: "예: 다음 주 화요일 저녁 일정 비워 줘"
+    },
+    pickle: {
+      hint: "피클이 실행과 생활 기록을 맡아요.",
+      placeholder: "예: 성경 필사 다음 두 절 적어 줘"
+    },
+    vooy: {
+      hint: "Vooy가 생활·예약 실무를 맡아요.",
+      placeholder: "예: 다음 주 화요일 병원 예약 잡아 줘"
+    }
   };
 
   var MEETING_PREFIX = /^\s*\[자동 회의\s*(\d+)\s*\/\s*(\d+)\]\s*(?:주제\s*[:：]\s*)?/;
@@ -33,8 +72,9 @@
     session: null,
     tab: "orders",
     target: "muse",
+    roomTarget: "muse",
     mode: "single",
-    turns: 4,
+    turns: DEFAULT_TURNS,
     feed: [],
     feedSignature: "",
     order: null,
@@ -464,14 +504,9 @@
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-checked", active ? "true" : "false");
     });
-    els.orderHint.textContent =
-      state.target === "pickle"
-        ? "피클이 실행과 생활 기록을 맡아요."
-        : "뮤즈가 기획과 아이디어를 맡아요.";
-    els.orderInput.placeholder =
-      state.target === "pickle"
-        ? "예: 성경 필사 다음 두 절 적어 줘"
-        : "예: 다음 주 화요일 저녁 일정 비워 줘";
+    var copy = TARGET_COPY[state.target] || TARGET_COPY.muse;
+    els.orderHint.textContent = copy.hint;
+    els.orderInput.placeholder = copy.placeholder;
   }
 
   function restoreOrder() {
@@ -515,9 +550,7 @@
     var body = create("div", "msg-body");
     var meta = create("div", "msg-name");
     meta.appendChild(create("span", "", "나"));
-    meta.appendChild(
-      create("span", "turn-badge", order.target === "pickle" ? "피클에게" : "뮤즈에게")
-    );
+    meta.appendChild(create("span", "turn-badge", targetBadge(order.target)));
     if (order.sentAt) meta.appendChild(create("span", "msg-time", timeText(new Date(order.sentAt).toISOString())));
     body.appendChild(meta);
     body.appendChild(create("div", "bubble bubble--user", order.question));
@@ -539,7 +572,7 @@
     }
 
     wrap.appendChild(orderBubble());
-    var speaker = order.target === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
+    var speaker = speakerFor(order.target);
 
     if (order.status === "answered") {
       wrap.appendChild(assistantNode(speaker, order.reply || "(빈 답변)", null));
@@ -636,6 +669,10 @@
       if (mode === "meeting" || mode === "single") state.mode = mode;
       var turns = Number(sessionStorage.getItem(KEY_TURNS));
       if (ALLOWED_TURNS.indexOf(turns) !== -1) state.turns = turns;
+      var roomTarget = sessionStorage.getItem(KEY_ROOM_TARGET);
+      if (roomTarget === "muse" || roomTarget === "pickle" || roomTarget === "vooy") {
+        state.roomTarget = roomTarget;
+      }
     } catch (error) {
       /* ignore */
     }
@@ -651,9 +688,19 @@
     renderModeUI();
   }
 
+  function setRoomTarget(target) {
+    state.roomTarget = target === "pickle" || target === "vooy" ? target : "muse";
+    try {
+      sessionStorage.setItem(KEY_ROOM_TARGET, state.roomTarget);
+    } catch (error) {
+      /* ignore */
+    }
+    renderModeUI();
+  }
+
   function setTurns(turns) {
     var value = Number(turns);
-    state.turns = ALLOWED_TURNS.indexOf(value) !== -1 ? value : 4;
+    state.turns = ALLOWED_TURNS.indexOf(value) !== -1 ? value : DEFAULT_TURNS;
     try {
       sessionStorage.setItem(KEY_TURNS, String(state.turns));
     } catch (error) {
@@ -676,16 +723,29 @@
       button.setAttribute("aria-checked", active ? "true" : "false");
     });
 
+    // 1회 질문일 때만 대상 선택을 보여 준다(자동 회의는 3자가 순서대로 발화).
+    els.roomTargetSelector.hidden = meeting;
+    Array.prototype.forEach.call(
+      els.roomTargetSelector.querySelectorAll(".seg"),
+      function (button) {
+        var active = button.dataset.roomTarget === state.roomTarget;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-checked", active ? "true" : "false");
+      }
+    );
+
     els.roomHint.classList.toggle("is-meeting", meeting);
     if (meeting) {
       els.roomHint.textContent =
-        "메타 뮤즈 → 피클AI 순서로 " +
+        "메타 뮤즈 → 피클AI → Vooy 순서로 " +
         state.turns +
         "턴 회의를 열어요. 마지막 답변까지 자동으로 이어져요.";
       els.roomInput.placeholder = "회의 주제 (예: 다음 주 계획 · " + state.turns + "턴)";
     } else {
-      els.roomHint.textContent = "뮤즈에게 1회 질문해요. 답이 오면 이 대화에 남아요.";
-      els.roomInput.placeholder = "뮤즈에게 한 가지 물어보기";
+      var speaker = speakerFor(state.roomTarget);
+      var copy = TARGET_COPY[state.roomTarget] || TARGET_COPY.muse;
+      els.roomHint.textContent = copy.hint + " 답이 오면 이 대화에 남아요.";
+      els.roomInput.placeholder = speaker.name + "에게 한 가지 물어보기";
     }
   }
 
@@ -802,7 +862,7 @@
     var meta = create("div", "msg-name");
     meta.appendChild(create("span", "", "나"));
     if (meeting) meta.appendChild(meetingBadge(Number(item.turn_index) || 1, Number(item.max_turns) || 1));
-    else meta.appendChild(create("span", "turn-badge", item.source === "pickle" ? "피클에게" : "뮤즈에게"));
+    else meta.appendChild(create("span", "turn-badge", targetBadge(item.source)));
     if (item.created_at) meta.appendChild(create("span", "msg-time", timeText(item.created_at)));
     body.appendChild(meta);
     body.appendChild(create("div", "bubble bubble--user", cleanMessage(item)));
@@ -817,7 +877,7 @@
     var turn = Number(item.turn_index) || 1;
     var maxTurns = Number(item.max_turns) || 1;
     var meeting = Boolean(item.meeting_id) && maxTurns > 1;
-    var responder = item.source === "pickle" ? SPEAKERS.pickle : SPEAKERS.muse;
+    var responder = speakerFor(item.source);
 
     if (meeting && turn > 1) {
       block.appendChild(relayNode(responder, turn, maxTurns));
@@ -845,7 +905,7 @@
         create(
           "p",
           "",
-          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈와 이어집니다."
+          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈·Vooy와 이어집니다."
         )
       );
       feed.appendChild(empty);
@@ -900,11 +960,13 @@
 
     api("/api/muse-chat/send", {
       method: "POST",
-      body: {
-        message: text,
-        source: "web",
-        meeting_turns: meeting ? state.turns : 1
-      }
+      body: meeting
+        ? { message: text, source: "web", meeting_turns: state.turns }
+        : {
+            message: text,
+            source: sourceForTarget(state.roomTarget),
+            meeting_turns: 1
+          }
     })
       .then(function (data) {
         els.roomInput.value = "";
@@ -963,6 +1025,12 @@
       setTurns(button.dataset.turns);
     });
 
+    els.roomTargetSelector.addEventListener("click", function (event) {
+      var button = event.target.closest(".seg");
+      if (!button || !button.dataset.roomTarget) return;
+      setRoomTarget(button.dataset.roomTarget);
+    });
+
     els.roomForm.addEventListener("submit", sendRoomMessage);
     els.roomInput.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey) {
@@ -1017,6 +1085,7 @@
     els.restoreBtn = el("restore-btn");
     els.modeSelector = el("mode-selector");
     els.turnRow = el("turn-row");
+    els.roomTargetSelector = el("room-target-selector");
     els.roomForm = el("room-form");
     els.roomInput = el("room-input");
     els.roomSend = el("room-send");

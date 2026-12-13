@@ -2,7 +2,7 @@
   "id": "/ai-office-web/",
   "name": "AI 비서실",
   "short_name": "AI 비서실",
-  "description": "피클과 메타 뮤즈가 함께 일하는 AI 비서실 대시보드",
+  "description": "피클·메타 뮤즈·Vooy가 함께 일하는 AI 비서실 대시보드",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "/ai-office-web/",

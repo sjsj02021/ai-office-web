@@ -21,6 +21,9 @@
   --lav: #eae4fb;
   --lav-line: #cdc0f4;
   --lav-ink: #4b3689;
+  --sky: #e3edfb;
+  --sky-line: #b6d0ef;
+  --sky-ink: #1f4a7a;
 
   --radius-lg: 20px;
   --radius-md: 16px;
@@ -439,6 +442,11 @@ button {
   box-shadow: var(--shadow-sm);
 }
 
+.target-row {
+  display: inline-flex;
+  margin: 0 0 8px;
+}
+
 .turn-row {
   display: flex;
   gap: 6px;
@@ -608,6 +616,11 @@ button {
   border-color: var(--lav-line);
 }
 
+.avatar--vooy {
+  background: var(--sky);
+  border-color: var(--sky-line);
+}
+
 .msg-body {
   min-width: 0;
   max-width: min(86%, 560px);
@@ -667,6 +680,13 @@ button {
   background: var(--lav);
   color: #352a5c;
   border: 1px solid var(--lav-line);
+  border-bottom-left-radius: 6px;
+}
+
+.bubble--vooy {
+  background: var(--sky);
+  color: #16395e;
+  border: 1px solid var(--sky-line);
   border-bottom-left-radius: 6px;
 }
 
@@ -977,8 +997,9 @@ button {
   }
 
   .seg {
-    padding: 7px 11px;
+    padding: 7px 10px;
     font-size: 12.5px;
+    gap: 4px;
   }
 
   .msg-body {
