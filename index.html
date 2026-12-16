@@ -94,6 +94,17 @@
             에이전트 채팅방
             <span class="tab-badge" id="room-badge" hidden></span>
           </button>
+          <button
+            type="button"
+            class="tab"
+            id="tab-btn-mission"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-mission"
+            data-tab="mission"
+          >
+            🤝 분담 미션
+          </button>
         </nav>
 
         <main class="panels">
@@ -240,6 +251,187 @@
                 뮤즈에게 1회 질문해요. 답이 오면 이 대화에 남아요.
               </p>
               <div id="room-status" class="status-bar" role="status" hidden></div>
+            </div>
+          </section>
+          <!-- 3. 🤝 분담 미션 -->
+          <section
+            id="tab-mission"
+            class="tab-panel panel-mission"
+            role="tabpanel"
+            aria-labelledby="tab-btn-mission"
+            hidden
+          >
+            <div class="panel-inner">
+              <div class="panel-head">
+                <h2>🤝 분담 미션</h2>
+                <p>
+                  명령을 던지면 총괄(피클)이 참여 에이전트들에게 나눠 맡기고, 받아온 결과를 하나의
+                  결론으로 합쳐요.
+                </p>
+              </div>
+
+              <form id="mission-form" class="mission-card" novalidate>
+                <label class="sr-only" for="mission-input">미션 주제</label>
+                <textarea
+                  id="mission-input"
+                  class="mission-input"
+                  rows="2"
+                  maxlength="200"
+                  placeholder="무엇을 나눠 맡길까요? 예: 아이패드 M5 액세서리 뭐가 좋은지 정리해 줘"
+                ></textarea>
+
+                <button
+                  type="button"
+                  class="context-toggle"
+                  id="context-toggle"
+                  aria-expanded="false"
+                  aria-controls="mission-context-wrap"
+                >
+                  + 배경·맥락 추가
+                </button>
+                <div class="context-wrap" id="mission-context-wrap" hidden>
+                  <label class="sr-only" for="mission-context">배경·맥락</label>
+                  <textarea
+                    id="mission-context"
+                    rows="2"
+                    maxlength="2000"
+                    placeholder="예: 예산 10만원 이하, 종이질감은 빼고 선명한 화면을 원해"
+                  ></textarea>
+                </div>
+
+                <span class="field-label">협업 방식</span>
+                <div
+                  class="segmented mission-modes"
+                  id="mission-mode"
+                  role="radiogroup"
+                  aria-label="협업 방식"
+                >
+                  <button
+                    type="button"
+                    class="seg is-active"
+                    data-mission-mode="split"
+                    role="radio"
+                    aria-checked="true"
+                  >
+                    분담 분석
+                  </button>
+                  <button
+                    type="button"
+                    class="seg"
+                    data-mission-mode="verify"
+                    role="radio"
+                    aria-checked="false"
+                  >
+                    교차 검증
+                  </button>
+                  <button
+                    type="button"
+                    class="seg"
+                    data-mission-mode="brainstorm"
+                    role="radio"
+                    aria-checked="false"
+                  >
+                    아이디어 발산
+                  </button>
+                </div>
+                <p class="mode-caption" id="mission-mode-caption">겹치지 않게 나눠 맡아요</p>
+
+                <div class="field-row">
+                  <span class="field-label">참여 에이전트</span>
+                  <span class="field-count" id="mission-agent-count">6명 선택</span>
+                </div>
+                <div class="agent-chips" id="mission-agents" role="group" aria-label="참여 에이전트">
+                  <button
+                    type="button"
+                    class="agent-chip is-on"
+                    data-agent="muse"
+                    role="checkbox"
+                    aria-checked="true"
+                  >
+                    <span class="agent-chip-emoji" aria-hidden="true">🎧</span>
+                    <span class="agent-chip-name">메타 뮤즈</span>
+                    <span class="agent-chip-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="agent-chip is-on"
+                    data-agent="pickle"
+                    role="checkbox"
+                    aria-checked="true"
+                  >
+                    <span class="agent-chip-emoji" aria-hidden="true">🥒</span>
+                    <span class="agent-chip-name">피클</span>
+                    <span class="agent-chip-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="agent-chip is-on"
+                    data-agent="vooy"
+                    role="checkbox"
+                    aria-checked="true"
+                  >
+                    <span class="agent-chip-emoji" aria-hidden="true">⚡</span>
+                    <span class="agent-chip-name">Vooy</span>
+                    <span class="agent-chip-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="agent-chip is-on"
+                    data-agent="claude"
+                    role="checkbox"
+                    aria-checked="true"
+                  >
+                    <span class="agent-chip-emoji" aria-hidden="true">🧠</span>
+                    <span class="agent-chip-name">Claude</span>
+                    <span class="agent-chip-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="agent-chip is-on"
+                    data-agent="gemini"
+                    role="checkbox"
+                    aria-checked="true"
+                  >
+                    <span class="agent-chip-emoji" aria-hidden="true">✨</span>
+                    <span class="agent-chip-name">Gemini</span>
+                    <span class="agent-chip-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="agent-chip is-on"
+                    data-agent="keyring"
+                    role="checkbox"
+                    aria-checked="true"
+                  >
+                    <span class="agent-chip-emoji" aria-hidden="true">🔑</span>
+                    <span class="agent-chip-name">키링</span>
+                    <span class="agent-chip-check" aria-hidden="true">✓</span>
+                  </button>
+                </div>
+
+                <div class="mission-actions">
+                  <span class="hint" id="mission-hint"
+                    >6명에게 나눠 맡기면 피클이 결론을 하나로 합쳐요.</span
+                  >
+                  <button type="submit" class="primary-btn mission-cta" id="mission-send">
+                    피클에게 분담 맡기기
+                  </button>
+                </div>
+                <div id="mission-status" class="status-bar" role="status" hidden></div>
+              </form>
+
+              <section class="mission-board-wrap" aria-label="미션 진행 현황판">
+                <div class="board-head">
+                  <h3>최신 미션</h3>
+                  <span class="board-sync" id="board-sync"></span>
+                </div>
+                <div id="mission-board" class="mission-board" aria-live="polite"></div>
+
+                <div class="board-head board-head--past">
+                  <h3>이전 미션</h3>
+                </div>
+                <div id="mission-history" class="mission-history"></div>
+              </section>
             </div>
           </section>
         </main>

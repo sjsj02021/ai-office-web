@@ -110,7 +110,23 @@
     orderTimer: null,
     toastTimer: null,
     lastErrorAt: 0,
-    busy: false
+    busy: false,
+    missionMode: "split",
+    missionAgents: {
+      muse: true,
+      pickle: true,
+      vooy: true,
+      claude: true,
+      gemini: true,
+      keyring: true
+    },
+    missionContextOpen: false,
+    missions: [],
+    missionView: null,
+    missionOpen: null,
+    missionSignature: "",
+    missionSyncAt: null,
+    missionTimer: null
   };
 
   /* ────────────────────────────── 작은 도우미 ────────────────────────────── */
@@ -472,6 +488,10 @@
     switchTab(state.tab);
     restoreOrder();
     loadFeed();
+    restoreMissionPrefs();
+    renderMissionMode();
+    renderMissionAgents();
+    loadMissions();
     startRoomSync();
     setConnection("ok");
   }
@@ -479,6 +499,7 @@
   function stopTimers() {
     if (state.roomTimer) window.clearInterval(state.roomTimer);
     if (state.orderTimer) window.clearTimeout(state.orderTimer);
+    stopMissionSync();
     state.roomTimer = null;
     state.orderTimer = null;
   }
@@ -507,7 +528,7 @@
   /* ────────────────────────────── 탭 ────────────────────────────── */
 
   function switchTab(tab) {
-    state.tab = tab === "room" ? "room" : "orders";
+    state.tab = tab === "room" ? "room" : tab === "mission" ? "mission" : "orders";
     Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (button) {
       var active = button.dataset.tab === state.tab;
       button.classList.toggle("is-active", active);
@@ -515,11 +536,18 @@
     });
     els.panelOrders.hidden = state.tab !== "orders";
     els.panelRoom.hidden = state.tab !== "room";
+    els.panelMission.hidden = state.tab !== "mission";
     if (state.tab === "room") {
       loadFeed();
       window.requestAnimationFrame(function () {
         scrollFeedToBottom(true);
       });
+    }
+    if (state.tab === "mission") {
+      loadMissions();
+      startMissionSync();
+    } else {
+      stopMissionSync();
     }
   }
 
@@ -1110,6 +1138,494 @@
       });
   }
 
+  /* ────────────────────────────── 🤝 분담 미션 ────────────────────────────── */
+
+  var MISSION_SYNC_MS = 15000;
+  var KEY_MISSION_MODE = "aiOffice.missionMode.v1";
+  var KEY_MISSION_AGENTS = "aiOffice.missionAgents.v1";
+
+  var MISSION_AGENTS = [
+    { key: "muse", label: "메타 뮤즈", emoji: "🎧" },
+    { key: "pickle", label: "피클", emoji: "🥒" },
+    { key: "vooy", label: "Vooy", emoji: "⚡" },
+    { key: "claude", label: "Claude", emoji: "🧠" },
+    { key: "gemini", label: "Gemini", emoji: "✨" },
+    { key: "keyring", label: "키링", emoji: "🔑" }
+  ];
+
+  var MISSION_MODES = {
+    split: { label: "분담 분석", caption: "겹치지 않게 나눠 맡아요", cta: "피클에게 분담 맡기기" },
+    verify: {
+      label: "교차 검증",
+      caption: "같은 주제를 서로 다른 시각에서 검증해요",
+      cta: "교차 검증 맡기기"
+    },
+    brainstorm: {
+      label: "아이디어 발산",
+      caption: "다양한 각도의 아이디어를 모아요",
+      cta: "아이디어 발산 맡기기"
+    }
+  };
+
+  var MISSION_BADGES = {
+    running: { label: "진행 중", className: "badge badge--running" },
+    ready_to_synthesize: { label: "분석 중", className: "badge badge--analyzing" },
+    completed: { label: "종합 완료", className: "badge badge--done" }
+  };
+
+  function missionAgentInfo(key) {
+    for (var index = 0; index < MISSION_AGENTS.length; index += 1) {
+      if (MISSION_AGENTS[index].key === key) return MISSION_AGENTS[index];
+    }
+    return { key: key, label: key || "", emoji: "" };
+  }
+
+  function missionModeInfo(mode) {
+    return MISSION_MODES[mode] || MISSION_MODES.split;
+  }
+
+  function missionBadgeInfo(status) {
+    return MISSION_BADGES[status] || MISSION_BADGES.running;
+  }
+
+  function ampmTime(value) {
+    if (!value) return "";
+    var date = value instanceof Date ? value : new Date(value);
+    if (isNaN(date.getTime())) return "";
+    var hours = date.getHours();
+    var half = hours < 12 ? "오전" : "오후";
+    var hour12 = hours % 12;
+    if (hour12 === 0) hour12 = 12;
+    return half + " " + hour12 + ":" + pad(date.getMinutes());
+  }
+
+  function selectedMissionAgents() {
+    var out = [];
+    for (var index = 0; index < MISSION_AGENTS.length; index += 1) {
+      var key = MISSION_AGENTS[index].key;
+      if (state.missionAgents[key] !== false) out.push(key);
+    }
+    return out;
+  }
+
+  function restoreMissionPrefs() {
+    try {
+      var mode = sessionStorage.getItem(KEY_MISSION_MODE);
+      if (mode && Object.prototype.hasOwnProperty.call(MISSION_MODES, mode)) {
+        state.missionMode = mode;
+      }
+      var raw = sessionStorage.getItem(KEY_MISSION_AGENTS);
+      if (raw) {
+        var saved = JSON.parse(raw);
+        if (saved && typeof saved === "object") {
+          for (var index = 0; index < MISSION_AGENTS.length; index += 1) {
+            var key = MISSION_AGENTS[index].key;
+            if (typeof saved[key] === "boolean") state.missionAgents[key] = saved[key];
+          }
+        }
+      }
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function rememberMissionPrefs() {
+    try {
+      sessionStorage.setItem(KEY_MISSION_MODE, state.missionMode);
+      sessionStorage.setItem(KEY_MISSION_AGENTS, JSON.stringify(state.missionAgents));
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function renderMissionMode() {
+    if (!els.missionMode) return;
+    var copy = missionModeInfo(state.missionMode);
+    Array.prototype.forEach.call(els.missionMode.querySelectorAll(".seg"), function (button) {
+      var active = button.dataset.missionMode === state.missionMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-checked", active ? "true" : "false");
+    });
+    els.missionModeCaption.textContent = copy.caption;
+    els.missionSend.textContent = copy.cta;
+  }
+
+  function renderMissionAgents() {
+    if (!els.missionAgents) return;
+    Array.prototype.forEach.call(els.missionAgents.querySelectorAll(".agent-chip"), function (button) {
+      var on = state.missionAgents[button.dataset.agent] !== false;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    var count = selectedMissionAgents().length;
+    els.missionAgentCount.textContent = count + "명 선택";
+    if (count === 0) {
+      els.missionHint.textContent = "한 명 이상 골라 주세요.";
+    } else if (count === 1) {
+      els.missionHint.textContent = "한 명에게 맡기면 그 한 사람이 결론까지 정리해요.";
+    } else {
+      els.missionHint.textContent = count + "명에게 나눠 맡기면 피클이 결론을 하나로 합쳐요.";
+    }
+    els.missionSend.disabled = count === 0;
+  }
+
+  function setMissionMode(mode) {
+    if (!Object.prototype.hasOwnProperty.call(MISSION_MODES, mode)) return;
+    state.missionMode = mode;
+    rememberMissionPrefs();
+    renderMissionMode();
+  }
+
+  function toggleMissionAgent(key) {
+    if (!Object.prototype.hasOwnProperty.call(state.missionAgents, key)) return;
+    state.missionAgents[key] = state.missionAgents[key] === false;
+    rememberMissionPrefs();
+    renderMissionAgents();
+  }
+
+  function toggleMissionContext() {
+    state.missionContextOpen = !state.missionContextOpen;
+    els.missionContextWrap.hidden = !state.missionContextOpen;
+    els.contextToggle.setAttribute("aria-expanded", state.missionContextOpen ? "true" : "false");
+    els.contextToggle.textContent = state.missionContextOpen ? "− 배경·맥락 접기" : "+ 배경·맥락 추가";
+    if (state.missionContextOpen && els.missionContext.focus) els.missionContext.focus();
+  }
+
+  function submitMission(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    var title = els.missionInput.value.trim();
+    var agents = selectedMissionAgents();
+    if (!title) {
+      toast("미션 주제를 먼저 적어 주세요");
+      els.missionInput.focus();
+      return;
+    }
+    if (!agents.length) {
+      toast("참여 에이전트를 한 명 이상 골라 주세요");
+      return;
+    }
+    if (state.busy) return;
+    state.busy = true;
+    setBusy(els.missionSend, true);
+    setStatus(els.missionStatus, "분담을 맡기는 중…");
+    api("/api/missions", {
+      method: "POST",
+      body: {
+        title: title,
+        context: els.missionContext.value.trim(),
+        mode: state.missionMode,
+        agents: agents
+      }
+    })
+      .then(function (data) {
+        var mission = data && data.mission;
+        els.missionInput.value = "";
+        els.missionContext.value = "";
+        if (mission) {
+          state.missions = [mission].concat(state.missions);
+          state.missionView = null;
+          state.missionOpen = null;
+          state.missionSyncAt = new Date();
+          state.missionSignature = missionSignature(state.missions);
+          renderMissionBoard();
+          renderMissionHistory();
+        }
+        setStatus(els.missionStatus, "분담을 맡겼어요 · 답이 오면 현황판에 바로 올라가요");
+        window.setTimeout(function () {
+          setStatus(els.missionStatus, null);
+        }, 5000);
+        return loadMissions();
+      })
+      .catch(function (error) {
+        setStatus(els.missionStatus, null);
+        reportError(error);
+      })
+      .then(function () {
+        state.busy = false;
+        setBusy(els.missionSend, false);
+        renderMissionAgents();
+      });
+  }
+
+  function missionSignature(missions) {
+    return missions
+      .map(function (mission) {
+        return [
+          mission.id,
+          mission.status,
+          mission.done_count,
+          mission.total_count,
+          mission.conclusion ? 1 : 0,
+          mission.updated_at
+        ].join(":");
+      })
+      .join("|");
+  }
+
+  function loadMissions(options) {
+    var opts = options || {};
+    if (!state.session && !state.started) return Promise.resolve([]);
+    return api("/api/missions?limit=20")
+      .then(function (data) {
+        var missions = (data && data.items) || [];
+        var signature = missionSignature(missions);
+        var changed = signature !== state.missionSignature;
+        state.missions = missions;
+        state.missionSignature = signature;
+        state.missionSyncAt = new Date();
+        if (changed) {
+          renderMissionBoard();
+          renderMissionHistory();
+        } else {
+          renderMissionMeta();
+        }
+        return missions;
+      })
+      .catch(function (error) {
+        if (!opts.silent) reportError(error);
+        if (els.boardSync) els.boardSync.textContent = "동기화하지 못했어요 · 잠시 뒤 다시 확인해요";
+        return [];
+      });
+  }
+
+  function currentMission() {
+    if (!state.missions.length) return null;
+    if (state.missionView) {
+      for (var index = 0; index < state.missions.length; index += 1) {
+        if (state.missions[index].id === state.missionView) return state.missions[index];
+      }
+    }
+    return state.missions[0];
+  }
+
+  function renderMissionMeta() {
+    var mission = currentMission();
+    if (els.boardSync) {
+      els.boardSync.textContent = mission
+        ? "마지막 동기화 " + ampmTime(state.missionSyncAt || mission.updated_at)
+        : "";
+    }
+    var sub = document.getElementById("mission-sub");
+    if (sub && mission) {
+      var viewingOld = state.missionView && state.missions[0] && state.missionView !== state.missions[0].id;
+      sub.textContent = (viewingOld ? "이전 미션" : "최신 미션") + " · 마지막 동기화 " + ampmTime(mission.updated_at);
+    }
+  }
+
+  function ringNode(progress, done, total) {
+    var size = 82;
+    var stroke = 8;
+    var radius = (size - stroke) / 2;
+    var circumference = 2 * Math.PI * radius;
+    var value = Math.max(0, Math.min(100, Number(progress) || 0));
+    var wrap = create("div", "ring");
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 " + size + " " + size);
+    svg.setAttribute("class", "ring-svg");
+    svg.setAttribute("aria-hidden", "true");
+    var back = document.createElementNS(ns, "circle");
+    back.setAttribute("class", "ring-bg");
+    back.setAttribute("cx", String(size / 2));
+    back.setAttribute("cy", String(size / 2));
+    back.setAttribute("r", String(radius));
+    back.setAttribute("stroke-width", String(stroke));
+    var front = document.createElementNS(ns, "circle");
+    front.setAttribute("class", "ring-fg");
+    front.setAttribute("cx", String(size / 2));
+    front.setAttribute("cy", String(size / 2));
+    front.setAttribute("r", String(radius));
+    front.setAttribute("stroke-width", String(stroke));
+    front.setAttribute("stroke-dasharray", String(circumference));
+    front.setAttribute("stroke-dashoffset", String(circumference * (1 - value / 100)));
+    front.setAttribute("transform", "rotate(-90 " + size / 2 + " " + size / 2 + ")");
+    svg.appendChild(back);
+    svg.appendChild(front);
+    wrap.appendChild(svg);
+    var label = create("div", "ring-label");
+    label.appendChild(create("strong", "", value + "%"));
+    label.appendChild(create("span", "", done + "/" + total + " 완료"));
+    wrap.appendChild(label);
+    return wrap;
+  }
+
+  function agentCardNode(agent) {
+    var info = missionAgentInfo(agent.key);
+    var done = agent.status === "done";
+    var open = state.missionOpen === agent.key;
+    var card = create("button", "agent-card" + (done ? " is-done" : "") + (open ? " is-open" : ""));
+    card.type = "button";
+    card.dataset.agentKey = agent.key;
+    card.setAttribute("aria-expanded", open ? "true" : "false");
+
+    var top = create("span", "agent-card-top");
+    top.appendChild(create("span", "agent-card-emoji", agent.emoji || info.emoji));
+    top.appendChild(create("span", "agent-card-name", agent.label || info.label));
+    top.appendChild(
+      create("span", done ? "badge badge--done" : "badge badge--pending", done ? "완료" : "대기")
+    );
+    card.appendChild(top);
+
+    var reply = String(agent.reply || "").trim();
+    if (done && reply) {
+      if (open) {
+        card.appendChild(create("span", "agent-card-reply", reply));
+      } else {
+        var line = reply.replace(/\s+/g, " ");
+        if (line.length > 46) line = line.slice(0, 46) + "…";
+        card.appendChild(create("span", "agent-card-line", line));
+      }
+    } else if (done) {
+      card.appendChild(create("span", "agent-card-line", "답변이 비어 있어요"));
+    } else {
+      card.appendChild(create("span", "agent-card-line", "답변 기다리는 중"));
+    }
+    return card;
+  }
+
+  function renderMissionBoard() {
+    var board = els.missionBoard;
+    if (!board) return;
+    board.textContent = "";
+    var mission = currentMission();
+    renderMissionMeta();
+    if (!mission) {
+      var empty = create("div", "empty-state");
+      empty.appendChild(create("span", "emoji", "🤝"));
+      empty.appendChild(
+        create("p", "", "아직 미션이 없어요. 위에서 주제를 적고 참여 에이전트를 고른 뒤 맡겨 보세요.")
+      );
+      board.appendChild(empty);
+      return;
+    }
+
+    var card = create("article", "mission-latest");
+    var head = create("div", "mission-latest-head");
+    head.appendChild(ringNode(mission.progress, mission.done_count, mission.total_count));
+
+    var meta = create("div", "mission-latest-meta");
+    var badges = create("div", "mission-badges");
+    var badge = missionBadgeInfo(mission.status);
+    badges.appendChild(create("span", badge.className, badge.label));
+    badges.appendChild(create("span", "mode-mini", missionModeInfo(mission.mode).label));
+    meta.appendChild(badges);
+    meta.appendChild(create("h4", "mission-title", mission.title));
+    var sub = create("p", "mission-sub", "");
+    sub.id = "mission-sub";
+    meta.appendChild(sub);
+    head.appendChild(meta);
+    card.appendChild(head);
+
+    var grid = create("div", "agent-grid");
+    (mission.agents || []).forEach(function (agent) {
+      grid.appendChild(agentCardNode(agent));
+    });
+    card.appendChild(grid);
+
+    if (mission.status === "ready_to_synthesize" && !mission.conclusion) {
+      var wait = create("div", "synthesis-wait");
+      wait.appendChild(
+        create("p", "", "답변이 모두 모였어요. 피클이 하나의 결론으로 합치는 중이에요.")
+      );
+      var retry = create("button", "ghost-btn", "🤝 종합 다시 요청");
+      retry.type = "button";
+      retry.dataset.missionSynthesize = mission.id;
+      wait.appendChild(retry);
+      card.appendChild(wait);
+    }
+
+    if (mission.conclusion) {
+      var box = create("div", "mission-conclusion");
+      var headRow = create("div", "mission-conclusion-head");
+      headRow.appendChild(create("span", "", "🏁 최종 결론"));
+      if (mission.conclusion_at) {
+        headRow.appendChild(create("span", "msg-time", ampmTime(mission.conclusion_at)));
+      }
+      box.appendChild(headRow);
+      box.appendChild(create("p", "", mission.conclusion));
+      card.appendChild(box);
+    } else if (mission.context) {
+      card.appendChild(create("p", "mission-context-note", "배경·맥락 · " + mission.context));
+    }
+
+    board.appendChild(card);
+    renderMissionMeta();
+  }
+
+  function renderMissionHistory() {
+    var list = els.missionHistory;
+    if (!list) return;
+    list.textContent = "";
+    if (!state.missions.length) {
+      list.appendChild(create("p", "history-empty", "미션을 맡기면 여기에 하나씩 쌓여요."));
+      return;
+    }
+    var active = currentMission();
+    state.missions.forEach(function (mission) {
+      var badge = missionBadgeInfo(mission.status);
+      var item = create(
+        "button",
+        "history-item" + (active && active.id === mission.id ? " is-active" : "")
+      );
+      item.type = "button";
+      item.dataset.missionId = mission.id;
+      var left = create("span", "history-left");
+      left.appendChild(create("span", "history-title", mission.title));
+      left.appendChild(
+        create(
+          "span",
+          "history-meta",
+          ampmTime(mission.created_at) +
+            " · " +
+            mission.done_count +
+            "/" +
+            mission.total_count +
+            " 완료"
+        )
+      );
+      item.appendChild(left);
+      item.appendChild(create("span", badge.className, badge.label));
+      list.appendChild(item);
+    });
+  }
+
+  function selectMission(id) {
+    state.missionView = id || null;
+    state.missionOpen = null;
+    renderMissionBoard();
+    renderMissionHistory();
+  }
+
+  function toggleMissionAgentReply(key) {
+    state.missionOpen = state.missionOpen === key ? null : key;
+    renderMissionBoard();
+  }
+
+  function askMissionSynthesis() {
+    var mission = currentMission();
+    if (!mission) return;
+    api("/api/missions/" + mission.id + "/synthesize", { method: "POST" })
+      .then(function () {
+        toast("피클에게 종합을 다시 맡겼어요");
+        return loadMissions();
+      })
+      .catch(function (error) {
+        reportError(error);
+      });
+  }
+
+  function startMissionSync() {
+    stopMissionSync();
+    state.missionTimer = window.setInterval(function () {
+      loadMissions({ silent: true });
+    }, MISSION_SYNC_MS);
+  }
+
+  function stopMissionSync() {
+    if (state.missionTimer) window.clearInterval(state.missionTimer);
+    state.missionTimer = null;
+  }
+
   /* ────────────────────────────── 이벤트 연결 ────────────────────────────── */
 
   function bindEvents() {
@@ -1194,10 +1710,42 @@
       toast("정리하기 전 화면으로 되돌렸어요");
     });
 
+    if (els.missionForm) {
+      els.missionForm.addEventListener("submit", submitMission);
+      els.contextToggle.addEventListener("click", toggleMissionContext);
+      els.missionMode.addEventListener("click", function (event) {
+        var button = event.target.closest(".seg");
+        if (!button || !button.dataset.missionMode) return;
+        setMissionMode(button.dataset.missionMode);
+      });
+      els.missionAgents.addEventListener("click", function (event) {
+        var button = event.target.closest(".agent-chip");
+        if (!button || !button.dataset.agent) return;
+        toggleMissionAgent(button.dataset.agent);
+      });
+      els.missionInput.addEventListener("keydown", function (event) {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") submitMission(event);
+      });
+      els.missionBoard.addEventListener("click", function (event) {
+        var retry = event.target.closest("[data-mission-synthesize]");
+        if (retry) {
+          askMissionSynthesis();
+          return;
+        }
+        var card = event.target.closest(".agent-card");
+        if (card && card.dataset.agentKey) toggleMissionAgentReply(card.dataset.agentKey);
+      });
+      els.missionHistory.addEventListener("click", function (event) {
+        var item = event.target.closest("[data-mission-id]");
+        if (item) selectMission(item.dataset.missionId);
+      });
+    }
+
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible" && state.session) {
         loadFeed({ silent: true });
         if (state.order && state.order.status === "pending") checkOrderAnswer();
+        if (state.tab === "mission") loadMissions({ silent: true });
       }
     });
   }
@@ -1236,6 +1784,22 @@
     els.roomSend = el("room-send");
     els.roomHint = el("room-hint");
     els.roomStatus = el("room-status");
+    els.panelMission = el("tab-mission");
+    els.missionForm = el("mission-form");
+    els.missionInput = el("mission-input");
+    els.contextToggle = el("context-toggle");
+    els.missionContextWrap = el("mission-context-wrap");
+    els.missionContext = el("mission-context");
+    els.missionMode = el("mission-mode");
+    els.missionModeCaption = el("mission-mode-caption");
+    els.missionAgents = el("mission-agents");
+    els.missionAgentCount = el("mission-agent-count");
+    els.missionHint = el("mission-hint");
+    els.missionSend = el("mission-send");
+    els.missionStatus = el("mission-status");
+    els.missionBoard = el("mission-board");
+    els.missionHistory = el("mission-history");
+    els.boardSync = el("board-sync");
     els.toast = el("toast");
   }
 
