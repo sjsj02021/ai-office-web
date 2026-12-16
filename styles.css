@@ -1128,3 +1128,25 @@ button {
     flex-wrap: wrap;
   }
 }
+
+@media (max-width: 480px) {
+  .room-head {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 8px;
+  }
+
+  .room-head > div:first-child {
+    flex: 1 1 100%;
+  }
+
+  .room-head h2 {
+    white-space: nowrap;
+  }
+
+  .view-actions {
+    flex-wrap: nowrap;
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
