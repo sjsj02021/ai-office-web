@@ -1149,14 +1149,7 @@
         state.turns = clampTurns(value);
         state.infinite = false;
         rememberTurns();
-        Array.prototype.forEach.call(
-          els.turnRow.querySelectorAll(".pill[data-turns]"),
-          function (button) {
-            var active = Number(button.dataset.turns) === state.turns;
-            button.classList.toggle("is-active", active);
-            button.setAttribute("aria-checked", active ? "true" : "false");
-          }
-        );
+        renderModeUI();
       });
       els.turnInput.addEventListener("change", function () {
         setTurns(els.turnInput.value);
