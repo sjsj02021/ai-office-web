@@ -92,7 +92,7 @@ python3 -m http.server 8788     # http://localhost:8788
 
 ### ① 비서실 지시
 
-- **누구에게**: `메타 뮤즈` / `피클` / `Vooy` / `Claude` / `Gemini` 선택 → 1회 질문 전송(`POST /api/muse-chat/send`, `target`).
+- **누구에게**: `메타 뮤즈` / `피클` / `Vooy` / `Claude` / `Gemini` / `키링` 선택 → 1회 질문 전송(`POST /api/muse-chat/send`, `target`).
 - 보내면 질문 말풍선 + "답변을 준비하고 있어요" + 상태바("답변을 기다리는 중이에요 · 25초마다 확인해요").
 - **25초마다** `GET /api/muse-chat/replies` 를 확인해 답이 도착하면 바로 그리고,
   그 순간 `POST /api/muse-chat/ack` 로 확인 표시를 남깁니다. (전송 직후 2.5초에 한 번 먼저 확인)
@@ -108,6 +108,7 @@ python3 -m http.server 8788     # http://localhost:8788
   - **Vooy**: 왼쪽, 하늘색, ⚡ 아바타 + 이름
   - **Claude**: 왼쪽, 살구색, 🧠 아바타 + 이름
   - **Gemini**: 왼쪽, 연보라, ✨ 아바타 + 이름
+  - **키링**: 왼쪽, 연노랑, 🔑 아바타 + 이름
 - **1턴**은 서버가 붙인 `[자동 회의 n/m] 주제:` 접두어를 떼고 주제만 노랑 말풍선으로 보여 줍니다.
 - **2턴 이후**(자동 회의 전달)는 노랑 말풍선 대신 가운데 한 줄 배지로 표시합니다:
   `🤝 회의 2/6 · 피클AI에게 전달 중` / `🤝 회의 3/6 · Vooy에게 전달 중` / `🤝 회의 4/6 · Claude에게 전달 중` (펼치기 없음)
@@ -119,12 +120,12 @@ python3 -m http.server 8788     # http://localhost:8788
 ### 입력창(작성기)
 
 - `💬 1회 질문` ↔ `🤝 자동 회의` 토글.
-- 1회 질문 모드에서는 `메타 뮤즈` / `피클` / `Vooy` / `Claude` / `Gemini` 대상 선택(`#room-target-selector`)이 보이고, 자동 회의 모드에서는 숨깁니다.
-- 자동 회의를 켜면 `3턴` / `6턴` / `12턴` 빠른 선택 알약과 **턴 수 직접 입력 칸(2~99)**, 그리고 `∞ 무한` 알약이 나타납니다. 기본값은 **6턴**입니다. 5자 순환(메타 뮤즈 → 피클AI → Vooy → Claude → Gemini)이라 턴 수를 가리지 않습니다.
+- 1회 질문 모드에서는 `메타 뮤즈` / `피클` / `Vooy` / `Claude` / `Gemini` / `키링` 대상 선택(`#room-target-selector`)이 보이고, 자동 회의 모드에서는 숨깁니다.
+- 자동 회의를 켜면 `3턴` / `6턴` / `12턴` 빠른 선택 알약과 **턴 수 직접 입력 칸(2~99)**, 그리고 `∞ 무한` 알약이 나타납니다. 기본값은 **6턴**입니다. 6자 순환(메타 뮤즈 → 피클AI → Vooy → Claude → Gemini → 키링)이라 턴 수를 가리지 않습니다.
 - `∞ 무한` 을 누르면 턴 수 없이 중지할 때까지 계속 돌고, 대화방 위에 `⏹ 무한 회의 중지` 버튼이 나타납니다(진행 중인 회의가 있을 때만). 누르면 `POST /api/muse-chat/stop {meeting_id}` 로 멈추고 다음 턴이 생기지 않습니다.
 - 선택값(턴 수·무한 여부·대상)은 `sessionStorage` 에 저장되어 새로고침해도 유지됩니다.
 - 선택한 턴 수에 맞춰 도움말과 입력창 placeholder 가 바뀝니다:
-  "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini 순서로 6턴 회의를 열어요…", "회의 주제 (예: 다음 주 계획 · 6턴)".
+  "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini → 키링 순서로 6턴 회의를 열어요…", "회의 주제 (예: 다음 주 계획 · 6턴)".
 - 보낼 때 `meeting_turns`(1회 질문은 1)와 `infinite` 를 그대로 전달합니다.
 
 ### 저장 키
@@ -134,7 +135,7 @@ python3 -m http.server 8788     # http://localhost:8788
 | `aiOffice.session.v1` | 세션 토큰·만료 시각·사용자 (sessionStorage, 탭 종료 시 삭제) |
 | `aiOffice.roomMode.v1` | `single` / `meeting` |
 | `aiOffice.roomTurns.v1` | `3` / `6` / `9` |
-| `aiOffice.roomTarget.v1` | `muse` / `pickle` / `vooy` (1회 질문 대상) |
+| `aiOffice.roomTarget.v1` | `muse` / `pickle` / `vooy` / `claude` / `gemini` / `keyring` (1회 질문 대상) |
 | `aiOffice.order.v1` | 마지막 지시(질문·상태·답변) |
 
 ## 5. 반응형

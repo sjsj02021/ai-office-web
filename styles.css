@@ -4,6 +4,8 @@
   --claude-line: #f0c3a2;
   --gemini: #e3e7ff;
   --gemini-line: #bfc8f3;
+  --keyring: #fff3c4;
+  --keyring-line: #e9d27a;
 }
 /* ─────────────────────────────────────────────────────────────
    AI 비서실 대시보드 — 종이 느낌의 밝은 화면, 노랑·민트·라벤더 3색 구분
@@ -423,6 +425,7 @@ button {
 /* ─────────────────────────────── 세그먼트·필 ─────────────────────────────── */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap; /* 참여자가 6명이라 좁은 화면에서는 두 줄로 접힌다 */
   padding: 3px;
   background: #efebe2;
   border-radius: 999px;
@@ -1009,6 +1012,19 @@ button {
     gap: 4px;
   }
 
+  .segmented {
+    width: 100%;
+    border-radius: 18px;
+    justify-content: center;
+  }
+
+  /* 참여자 6명 — 좁은 화면에서는 3개씩 두 줄로 고르게 */
+  #target-selector .seg,
+  #room-target-selector .seg {
+    flex: 1 1 calc(33.333% - 4px);
+    justify-content: center;
+  }
+
   .msg-body {
     max-width: 84%;
   }
@@ -1060,6 +1076,19 @@ button {
   background: var(--gemini);
   color: #26315e;
   border: 1px solid var(--gemini-line);
+  border-bottom-left-radius: 6px;
+}
+
+/* ───── 🔑 키링 참여자 (2026-12-16) ───── */
+.avatar--keyring {
+  background: var(--keyring);
+  border-color: var(--keyring-line);
+}
+
+.bubble--keyring {
+  background: var(--keyring);
+  color: #5a4a10;
+  border: 1px solid var(--keyring-line);
   border-bottom-left-radius: 6px;
 }
 

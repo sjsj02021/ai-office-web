@@ -30,7 +30,8 @@
     muse: { key: "muse", name: "메타 뮤즈", emoji: "🎧" },
     vooy: { key: "vooy", name: "Vooy", emoji: "⚡" },
     claude: { key: "claude", name: "Claude", emoji: "🧠" },
-    gemini: { key: "gemini", name: "Gemini", emoji: "✨" }
+    gemini: { key: "gemini", name: "Gemini", emoji: "✨" },
+    keyring: { key: "keyring", name: "키링", emoji: "🔑" }
   };
 
   // 릴레이 source → 화면 발화자. muse 의 source 는 "web" 이다.
@@ -39,6 +40,7 @@
     if (source === "vooy") return SPEAKERS.vooy;
     if (source === "claude") return SPEAKERS.claude;
     if (source === "gemini") return SPEAKERS.gemini;
+    if (source === "keyring") return SPEAKERS.keyring;
     return SPEAKERS.muse;
   }
 
@@ -48,6 +50,7 @@
     if (target === "vooy") return "vooy";
     if (target === "claude") return "claude";
     if (target === "gemini") return "gemini";
+    if (target === "keyring") return "keyring";
     return "web";
   }
 
@@ -56,6 +59,7 @@
     if (target === "vooy") return "Vooy에게";
     if (target === "claude") return "Claude에게";
     if (target === "gemini") return "Gemini에게";
+    if (target === "keyring") return "키링에게";
     return "뮤즈에게";
   }
 
@@ -80,6 +84,10 @@
     gemini: {
       hint: "Gemini가 사진·자료를 함께 봐요.",
       placeholder: "예: 이 사진에서 약 이름만 읽어 줘"
+    },
+    keyring: {
+      hint: "키링이 알림과 할 일을 묶어 챙겨요.",
+      placeholder: "예: 오늘 남은 할 일 세 개로 정리해 줘"
     }
   };
 
@@ -795,8 +803,8 @@
     els.roomHint.classList.toggle("is-meeting", meeting);
     if (meeting) {
       els.roomHint.textContent = state.infinite
-        ? "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini 순서로 끝없이 이어 가요. '회의 중지'를 누를 때까지 계속돼요."
-        : "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini 순서로 " +
+        ? "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini → 키링 순서로 끝없이 이어 가요. '회의 중지'를 누를 때까지 계속돼요."
+        : "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini → 키링 순서로 " +
           state.turns +
           "턴 회의를 열어요. 마지막 답변까지 자동으로 이어져요.";
       els.roomInput.placeholder = state.infinite
@@ -971,7 +979,7 @@
         create(
           "p",
           "",
-          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈·Vooy·Claude·Gemini와 이어집니다."
+          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈·Vooy·Claude·Gemini·키링과 이어집니다."
         )
       );
       feed.appendChild(empty);
