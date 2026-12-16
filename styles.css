@@ -1,3 +1,10 @@
+
+:root {
+  --claude: #fde8d7;
+  --claude-line: #f0c3a2;
+  --gemini: #e3e7ff;
+  --gemini-line: #bfc8f3;
+}
 /* ─────────────────────────────────────────────────────────────
    AI 비서실 대시보드 — 종이 느낌의 밝은 화면, 노랑·민트·라벤더 3색 구분
    390px(iPhone 15 Pro Max) ~ 1280px 데스크톱까지 가로 스크롤 없이 동작
@@ -1028,5 +1035,96 @@ button {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ───── Claude · Gemini 참여자 + 무한 회의 · 중지 (2026-12-16) ───── */
+.avatar--claude {
+  background: var(--claude);
+  border-color: var(--claude-line);
+}
+
+.avatar--gemini {
+  background: var(--gemini);
+  border-color: var(--gemini-line);
+}
+
+.bubble--claude {
+  background: var(--claude);
+  color: #5a3418;
+  border: 1px solid var(--claude-line);
+  border-bottom-left-radius: 6px;
+}
+
+.bubble--gemini {
+  background: var(--gemini);
+  color: #26315e;
+  border: 1px solid var(--gemini-line);
+  border-bottom-left-radius: 6px;
+}
+
+.turn-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  height: 34px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.turn-input {
+  width: 46px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: right;
+  -moz-appearance: textfield;
+}
+
+.turn-input::-webkit-outer-spin-button,
+.turn-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.turn-input:disabled {
+  color: var(--muted);
+}
+
+.pill--infinite {
+  min-width: 68px;
+}
+
+.pill--infinite.is-active,
+.pill.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fffdf5;
+}
+
+.stop-btn {
+  border-color: #e3b4a8;
+  color: #9c3b22;
+  background: #fdf1ee;
+}
+
+.stop-note {
+  margin: 6px 0 0 46px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 420px) {
+  .turn-row {
+    flex-wrap: wrap;
   }
 }

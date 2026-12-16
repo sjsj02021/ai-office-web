@@ -14,25 +14,31 @@
   var KEY_SESSION = "aiOffice.session.v1";
   var KEY_MODE = "aiOffice.roomMode.v1";
   var KEY_TURNS = "aiOffice.roomTurns.v1";
+  var KEY_INFINITE = "aiOffice.roomInfinite.v1";
   var KEY_ROOM_TARGET = "aiOffice.roomTarget.v1";
   var KEY_ORDER = "aiOffice.order.v1";
 
   var ORDER_POLL_MS = 25000; // 비서실 지시: 25초 폴링
   var ROOM_SYNC_MS = 28000; // 에이전트 채팅방: 28초 동기화
   var FIRST_CHECK_MS = 2500;
-  var ALLOWED_TURNS = [3, 6, 9];
   var DEFAULT_TURNS = 6;
+  var MIN_TURNS = 2;
+  var MAX_TURNS = 99;
 
   var SPEAKERS = {
     pickle: { key: "pickle", name: "피클AI", emoji: "🥒" },
     muse: { key: "muse", name: "메타 뮤즈", emoji: "🎧" },
-    vooy: { key: "vooy", name: "Vooy", emoji: "⚡" }
+    vooy: { key: "vooy", name: "Vooy", emoji: "⚡" },
+    claude: { key: "claude", name: "Claude", emoji: "🧠" },
+    gemini: { key: "gemini", name: "Gemini", emoji: "✨" }
   };
 
   // 릴레이 source → 화면 발화자. muse 의 source 는 "web" 이다.
   function speakerFor(source) {
     if (source === "pickle") return SPEAKERS.pickle;
     if (source === "vooy") return SPEAKERS.vooy;
+    if (source === "claude") return SPEAKERS.claude;
+    if (source === "gemini") return SPEAKERS.gemini;
     return SPEAKERS.muse;
   }
 
@@ -40,12 +46,16 @@
   function sourceForTarget(target) {
     if (target === "pickle") return "pickle";
     if (target === "vooy") return "vooy";
+    if (target === "claude") return "claude";
+    if (target === "gemini") return "gemini";
     return "web";
   }
 
   function targetBadge(target) {
     if (target === "pickle") return "피클에게";
     if (target === "vooy") return "Vooy에게";
+    if (target === "claude") return "Claude에게";
+    if (target === "gemini") return "Gemini에게";
     return "뮤즈에게";
   }
 
@@ -62,10 +72,18 @@
     vooy: {
       hint: "Vooy가 생활·예약 실무를 맡아요.",
       placeholder: "예: 다음 주 화요일 병원 예약 잡아 줘"
+    },
+    claude: {
+      hint: "Claude가 긴 글과 코드를 정리해요.",
+      placeholder: "예: 이 논문 세 줄로 요약해 줘"
+    },
+    gemini: {
+      hint: "Gemini가 사진·자료를 함께 봐요.",
+      placeholder: "예: 이 사진에서 약 이름만 읽어 줘"
     }
   };
 
-  var MEETING_PREFIX = /^\s*\[자동 회의\s*(\d+)\s*\/\s*(\d+)\]\s*(?:주제\s*[:：]\s*)?/;
+  var MEETING_PREFIX = /^\s*\[자동 회의\s*(\d+)\s*\/\s*(\d+|∞)\]\s*(?:주제\s*[:：]\s*)?/;
 
   var els = {};
   var state = {
@@ -75,6 +93,7 @@
     roomTarget: "muse",
     mode: "single",
     turns: DEFAULT_TURNS,
+    infinite: false,
     feed: [],
     feedSignature: "",
     order: null,
@@ -668,9 +687,12 @@
       var mode = sessionStorage.getItem(KEY_MODE);
       if (mode === "meeting" || mode === "single") state.mode = mode;
       var turns = Number(sessionStorage.getItem(KEY_TURNS));
-      if (ALLOWED_TURNS.indexOf(turns) !== -1) state.turns = turns;
+      if (isFinite(turns) && turns >= MIN_TURNS && turns <= MAX_TURNS) {
+        state.turns = Math.round(turns);
+      }
+      state.infinite = sessionStorage.getItem(KEY_INFINITE) === "1";
       var roomTarget = sessionStorage.getItem(KEY_ROOM_TARGET);
-      if (roomTarget === "muse" || roomTarget === "pickle" || roomTarget === "vooy") {
+      if (roomTarget && Object.prototype.hasOwnProperty.call(SPEAKERS, roomTarget)) {
         state.roomTarget = roomTarget;
       }
     } catch (error) {
@@ -689,7 +711,9 @@
   }
 
   function setRoomTarget(target) {
-    state.roomTarget = target === "pickle" || target === "vooy" ? target : "muse";
+    state.roomTarget = Object.prototype.hasOwnProperty.call(SPEAKERS, target)
+      ? target
+      : "muse";
     try {
       sessionStorage.setItem(KEY_ROOM_TARGET, state.roomTarget);
     } catch (error) {
@@ -698,14 +722,31 @@
     renderModeUI();
   }
 
-  function setTurns(turns) {
-    var value = Number(turns);
-    state.turns = ALLOWED_TURNS.indexOf(value) !== -1 ? value : DEFAULT_TURNS;
+  function clampTurns(value) {
+    var number = Math.round(Number(value));
+    if (!isFinite(number)) return DEFAULT_TURNS;
+    return Math.min(MAX_TURNS, Math.max(MIN_TURNS, number));
+  }
+
+  function rememberTurns() {
     try {
       sessionStorage.setItem(KEY_TURNS, String(state.turns));
+      sessionStorage.setItem(KEY_INFINITE, state.infinite ? "1" : "0");
     } catch (error) {
       /* ignore */
     }
+  }
+
+  function setTurns(turns) {
+    state.turns = clampTurns(turns);
+    state.infinite = false;
+    rememberTurns();
+    renderModeUI();
+  }
+
+  function setInfinite(on) {
+    state.infinite = Boolean(on);
+    rememberTurns();
     renderModeUI();
   }
 
@@ -718,10 +759,27 @@
 
     var meeting = state.mode === "meeting";
     els.turnRow.hidden = !meeting;
-    Array.prototype.forEach.call(els.turnRow.querySelectorAll(".pill"), function (button) {
-      var active = Number(button.dataset.turns) === state.turns;
-      button.setAttribute("aria-checked", active ? "true" : "false");
-    });
+    Array.prototype.forEach.call(
+      els.turnRow.querySelectorAll(".pill[data-turns]"),
+      function (button) {
+        var active = !state.infinite && Number(button.dataset.turns) === state.turns;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-checked", active ? "true" : "false");
+      }
+    );
+    Array.prototype.forEach.call(
+      els.turnRow.querySelectorAll("[data-infinite]"),
+      function (button) {
+        button.classList.toggle("is-active", state.infinite);
+        button.setAttribute("aria-checked", state.infinite ? "true" : "false");
+      }
+    );
+    if (els.turnInput) {
+      if (document.activeElement !== els.turnInput) {
+        els.turnInput.value = String(state.turns);
+      }
+      els.turnInput.disabled = state.infinite;
+    }
 
     // 1회 질문일 때만 대상 선택을 보여 준다(자동 회의는 3자가 순서대로 발화).
     els.roomTargetSelector.hidden = meeting;
@@ -736,11 +794,14 @@
 
     els.roomHint.classList.toggle("is-meeting", meeting);
     if (meeting) {
-      els.roomHint.textContent =
-        "메타 뮤즈 → 피클AI → Vooy 순서로 " +
-        state.turns +
-        "턴 회의를 열어요. 마지막 답변까지 자동으로 이어져요.";
-      els.roomInput.placeholder = "회의 주제 (예: 다음 주 계획 · " + state.turns + "턴)";
+      els.roomHint.textContent = state.infinite
+        ? "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini 순서로 끝없이 이어 가요. '회의 중지'를 누를 때까지 계속돼요."
+        : "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini 순서로 " +
+          state.turns +
+          "턴 회의를 열어요. 마지막 답변까지 자동으로 이어져요.";
+      els.roomInput.placeholder = state.infinite
+        ? "회의 주제 (무한 회의)"
+        : "회의 주제 (예: 다음 주 계획 · " + state.turns + "턴)";
     } else {
       var speaker = speakerFor(state.roomTarget);
       var copy = TARGET_COPY[state.roomTarget] || TARGET_COPY.muse;
@@ -808,7 +869,8 @@
   }
 
   function meetingBadge(turn, maxTurns) {
-    return create("span", "turn-badge", turn + "/" + maxTurns);
+    var total = Number(maxTurns) > 0 ? maxTurns : "∞";
+    return create("span", "turn-badge", turn + "/" + total);
   }
 
   function assistantNode(speaker, text, turnInfo) {
@@ -850,8 +912,9 @@
   function relayNode(speaker, turn, maxTurns) {
     var row = create("div", "relay-row");
     var badge = create("div", "relay-badge");
-    badge.textContent = "🤝 회의 " + turn + "/" + maxTurns + " · " + speaker.name + "에게 전달 중";
-    badge.title = "회의 " + turn + "/" + maxTurns + " · " + speaker.name + "에게 전달";
+    var total = Number(maxTurns) > 0 ? maxTurns : "∞";
+    badge.textContent = "🤝 회의 " + turn + "/" + total + " · " + speaker.name + "에게 전달 중";
+    badge.title = "회의 " + turn + "/" + total + " · " + speaker.name + "에게 전달";
     row.appendChild(badge);
     return row;
   }
@@ -861,7 +924,7 @@
     var body = create("div", "msg-body");
     var meta = create("div", "msg-name");
     meta.appendChild(create("span", "", "나"));
-    if (meeting) meta.appendChild(meetingBadge(Number(item.turn_index) || 1, Number(item.max_turns) || 1));
+    if (meeting) meta.appendChild(meetingBadge(Number(item.turn_index) || 1, Number(item.max_turns) || 0));
     else meta.appendChild(create("span", "turn-badge", targetBadge(item.source)));
     if (item.created_at) meta.appendChild(create("span", "msg-time", timeText(item.created_at)));
     body.appendChild(meta);
@@ -875,8 +938,8 @@
     block.dataset.id = item.id || "";
 
     var turn = Number(item.turn_index) || 1;
-    var maxTurns = Number(item.max_turns) || 1;
-    var meeting = Boolean(item.meeting_id) && maxTurns > 1;
+    var maxTurns = Number(item.max_turns) || 0;
+    var meeting = Boolean(item.meeting_id) && (maxTurns === 0 || maxTurns > 1);
     var responder = speakerFor(item.source);
 
     if (meeting && turn > 1) {
@@ -889,6 +952,9 @@
       block.appendChild(assistantNode(responder, item.reply, meeting ? { turn: turn, maxTurns: maxTurns } : null));
     } else if (item.status === "pending") {
       block.appendChild(typingNode(responder, "다음 답변을 기다려요"));
+    }
+    if (item.stopped) {
+      block.appendChild(create("p", "stop-note", "⏹ 중지된 회의예요 · 이 턴은 더 진행되지 않아요"));
     }
     return block;
   }
@@ -905,7 +971,7 @@
         create(
           "p",
           "",
-          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈·Vooy와 이어집니다."
+          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈·Vooy·Claude·Gemini와 이어집니다."
         )
       );
       feed.appendChild(empty);
@@ -941,6 +1007,47 @@
     } else {
       badge.hidden = true;
     }
+    renderStopButton();
+  }
+
+  function activeMeeting() {
+    var latest = null;
+    state.feed.forEach(function (item) {
+      if (item && item.meeting_id && !item.stopped) latest = item;
+    });
+    if (!latest) return null;
+    var pending = state.feed.some(function (item) {
+      return item && item.meeting_id === latest.meeting_id && item.status === "pending";
+    });
+    return pending ? latest : null;
+  }
+
+  function renderStopButton() {
+    if (!els.stopBtn) return;
+    var active = activeMeeting();
+    els.stopBtn.hidden = !active;
+    if (active) {
+      els.stopBtn.textContent =
+        Number(active.max_turns) === 0 ? "⏹ 무한 회의 중지" : "⏹ 회의 중지";
+    }
+  }
+
+  function stopMeeting() {
+    var meeting = activeMeeting();
+    if (!meeting) {
+      toast("지금 진행 중인 회의가 없어요");
+      return;
+    }
+    setStatus(els.roomStatus, "회의를 멈추는 중…");
+    api("/api/muse-chat/stop", { method: "POST", body: { meeting_id: meeting.meeting_id } })
+      .then(function () {
+        toast("회의를 멈췄어요 · 다음 턴은 생기지 않아요");
+        return loadFeed();
+      })
+      .catch(function (error) {
+        reportError(error);
+        updateRoomStatus();
+      });
   }
 
   function applyTidyState() {
@@ -961,7 +1068,12 @@
     api("/api/muse-chat/send", {
       method: "POST",
       body: meeting
-        ? { message: text, source: "web", meeting_turns: state.turns }
+        ? {
+            message: text,
+            source: "web",
+            meeting_turns: state.turns,
+            infinite: state.infinite
+          }
         : {
             message: text,
             source: sourceForTarget(state.roomTarget),
@@ -1020,10 +1132,40 @@
     });
 
     els.turnRow.addEventListener("click", function (event) {
-      var button = event.target.closest(".pill");
+      var infiniteButton = event.target.closest("[data-infinite]");
+      if (infiniteButton) {
+        setInfinite(!state.infinite);
+        return;
+      }
+      var button = event.target.closest(".pill[data-turns]");
       if (!button || !button.dataset.turns) return;
       setTurns(button.dataset.turns);
     });
+
+    if (els.turnInput) {
+      els.turnInput.addEventListener("input", function () {
+        var value = Number(els.turnInput.value);
+        if (!isFinite(value) || value <= 0) return;
+        state.turns = clampTurns(value);
+        state.infinite = false;
+        rememberTurns();
+        Array.prototype.forEach.call(
+          els.turnRow.querySelectorAll(".pill[data-turns]"),
+          function (button) {
+            var active = Number(button.dataset.turns) === state.turns;
+            button.classList.toggle("is-active", active);
+            button.setAttribute("aria-checked", active ? "true" : "false");
+          }
+        );
+      });
+      els.turnInput.addEventListener("change", function () {
+        setTurns(els.turnInput.value);
+      });
+    }
+
+    if (els.stopBtn) {
+      els.stopBtn.addEventListener("click", stopMeeting);
+    }
 
     els.roomTargetSelector.addEventListener("click", function (event) {
       var button = event.target.closest(".seg");
@@ -1085,6 +1227,8 @@
     els.restoreBtn = el("restore-btn");
     els.modeSelector = el("mode-selector");
     els.turnRow = el("turn-row");
+    els.turnInput = el("turn-input");
+    els.stopBtn = el("stop-btn");
     els.roomTargetSelector = el("room-target-selector");
     els.roomForm = el("room-form");
     els.roomInput = el("room-input");
