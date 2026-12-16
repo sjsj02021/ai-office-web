@@ -124,7 +124,7 @@
     missions: [],
     missionView: null,
     missionOpen: null,
-    missionSignature: "",
+    missionSignature: null,
     missionSyncAt: null,
     missionTimer: null
   };
