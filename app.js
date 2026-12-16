@@ -978,6 +978,22 @@
     var meeting = Boolean(item.meeting_id) && (maxTurns === 0 || maxTurns > 1);
     var responder = speakerFor(item.source);
 
+    // 분담 미션 항목은 긴 지시문 대신 한 줄 배지로 보여 준다(진행 상황은 🤝 분담 미션 탭에 있다).
+    if (item.mission_id) {
+      var missionRow = create("div", "relay-row");
+      var missionChip = create("div", "relay-badge mission-feed-badge");
+      missionChip.textContent =
+        (item.mission_role === "synthesize" ? "🏁 종합 · " : "🤝 분담 미션 · ") + (item.topic || "");
+      missionRow.appendChild(missionChip);
+      block.appendChild(missionRow);
+      if (item.reply) {
+        block.appendChild(assistantNode(responder, item.reply, null));
+      } else if (item.status === "pending") {
+        block.appendChild(typingNode(responder, "답변을 기다려요"));
+      }
+      return block;
+    }
+
     if (meeting && turn > 1) {
       block.appendChild(relayNode(responder, turn, maxTurns));
     } else {
