@@ -1037,6 +1037,7 @@
         els.chatMission.value = "";
         setChatView("room");
         renderChatRoom();
+        if (els.chatMessages) els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
         updateChatBadge();
         startChatPoll();
         toast(
@@ -1192,6 +1193,7 @@
     state.chat.signature = "";
     state.chat.targets = null;
     state.chat.settingsOpen = false;
+    state.chat.forceScroll = true;
     if (els.chatSettings) els.chatSettings.hidden = true;
     persistChatPrefs();
     setChatView("room");
