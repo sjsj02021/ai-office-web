@@ -91,7 +91,7 @@
             aria-controls="tab-room"
             data-tab="room"
           >
-            에이전트 채팅방
+            💬 단톡방
             <span class="tab-badge" id="room-badge" hidden></span>
           </button>
           <button
@@ -164,7 +164,7 @@
             </div>
           </section>
 
-          <!-- 2. 에이전트 채팅방 -->
+          <!-- 2. 💬 AI 단톡방 (자유 단톡방) -->
           <section
             id="tab-room"
             class="tab-panel panel-room"
@@ -172,85 +172,130 @@
             aria-labelledby="tab-btn-room"
             hidden
           >
-            <div class="room-head">
-              <div>
-                <h2>에이전트 채팅방</h2>
-                <p>피클·메타 뮤즈·Vooy·Claude·Gemini·키링과 한 흐름으로 이야기해요.</p>
-              </div>
-              <div class="view-actions">
-                <button type="button" class="ghost-btn stop-btn" id="stop-btn" hidden>⏹ 회의 중지</button>
-                <button type="button" class="ghost-btn" id="tidy-btn">정리</button>
-                <button type="button" class="ghost-btn" id="restore-btn" disabled>되돌리기</button>
+            <!-- 2A. 단톡방 만들기 + 지난 단톡방 -->
+            <div id="chat-home" class="chat-home">
+              <div class="chat-home-inner">
+                <div class="panel-head chat-intro">
+                  <h2>💬 AI 단톡방</h2>
+                  <p>
+                    미션을 주고 멤버별 역할을 정하면 자유 단톡방이 열려요. 턴 수 없이 언제든 내가
+                    말을 걸고, 답이 오면 메신저처럼 쌓여요.
+                  </p>
+                </div>
+
+                <form id="chat-create-form" class="chat-create" novalidate>
+                  <label class="field-label" for="chat-mission">미션</label>
+                  <textarea
+                    id="chat-mission"
+                    class="chat-mission-input"
+                    rows="2"
+                    maxlength="600"
+                    placeholder="이 단톡방의 미션은? 예: 아이패드 M5 액세서리 뭐가 좋은지 정리해 줘"
+                  ></textarea>
+
+                  <div class="field-row">
+                    <span class="field-label">참여 멤버</span>
+                    <span class="field-count" id="chat-member-count">6명 선택</span>
+                  </div>
+                  <div class="agent-chips chat-member-chips" id="chat-members" role="group" aria-label="참여 멤버">
+                    <button type="button" class="agent-chip is-on" data-chat-agent="pickle" role="checkbox" aria-checked="true">
+                      <span class="agent-chip-emoji" aria-hidden="true">🥒</span>
+                      <span class="agent-chip-name">피클</span>
+                      <span class="agent-chip-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="agent-chip is-on" data-chat-agent="muse" role="checkbox" aria-checked="true">
+                      <span class="agent-chip-emoji" aria-hidden="true">🎧</span>
+                      <span class="agent-chip-name">메타 뮤즈</span>
+                      <span class="agent-chip-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="agent-chip is-on" data-chat-agent="vooy" role="checkbox" aria-checked="true">
+                      <span class="agent-chip-emoji" aria-hidden="true">⚡</span>
+                      <span class="agent-chip-name">Vooy</span>
+                      <span class="agent-chip-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="agent-chip is-on" data-chat-agent="claude" role="checkbox" aria-checked="true">
+                      <span class="agent-chip-emoji" aria-hidden="true">🧠</span>
+                      <span class="agent-chip-name">Claude</span>
+                      <span class="agent-chip-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="agent-chip is-on" data-chat-agent="gemini" role="checkbox" aria-checked="true">
+                      <span class="agent-chip-emoji" aria-hidden="true">✨</span>
+                      <span class="agent-chip-name">Gemini</span>
+                      <span class="agent-chip-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="agent-chip is-on" data-chat-agent="keyring" role="checkbox" aria-checked="true">
+                      <span class="agent-chip-emoji" aria-hidden="true">🔑</span>
+                      <span class="agent-chip-name">키링</span>
+                      <span class="agent-chip-check" aria-hidden="true">✓</span>
+                    </button>
+                  </div>
+
+                  <div class="field-row chat-role-head">
+                    <span class="field-label">멤버별 역할</span>
+                    <span class="hint chat-role-note">비우면 기본 역할이 들어가요</span>
+                  </div>
+                  <div class="chat-role-list" id="chat-role-list"></div>
+
+                  <div class="chat-create-actions">
+                    <span class="hint" id="chat-create-hint">미션을 적고 단톡방을 열면 선택한 멤버 전원에게 미션과 역할이 전달돼요.</span>
+                    <button type="submit" class="primary-btn" id="chat-create-btn">단톡방 열기</button>
+                  </div>
+                  <div id="chat-create-status" class="status-bar" role="status" hidden></div>
+                </form>
+
+                <section class="chat-history" aria-label="지난 단톡방">
+                  <div class="board-head">
+                    <h3>지난 단톡방</h3>
+                    <span class="board-sync" id="chat-history-sync"></span>
+                  </div>
+                  <div id="chat-history-list" class="chat-history-list"></div>
+                </section>
               </div>
             </div>
 
-            <div id="feed" class="feed" aria-live="polite"></div>
-
-            <div class="room-composer">
-              <div class="mode-row">
-                <div class="segmented" id="mode-selector" role="radiogroup" aria-label="발화 방식">
-                  <button type="button" class="seg is-active" data-mode="single">💬 1회 질문</button>
-                  <button type="button" class="seg" data-mode="meeting">🤝 자동 회의</button>
+            <!-- 2B. 단톡방 대화 화면 -->
+            <div id="chat-room" class="chat-room" hidden>
+              <header class="chat-room-head">
+                <div class="chat-room-top">
+                  <button type="button" class="ghost-btn chat-back-btn" id="chat-back-btn">← 목록</button>
+                  <div class="chat-room-titles">
+                    <h2 id="chat-room-title">단톡방</h2>
+                    <p id="chat-room-mission"></p>
+                  </div>
+                  <span class="chat-status-pill" id="chat-room-status-pill">대화 중</span>
                 </div>
-                <div class="turn-row" id="turn-row" role="radiogroup" aria-label="회의 턴 수" hidden>
-                  <button type="button" class="pill" data-turns="3" aria-checked="false">3턴</button>
-                  <button type="button" class="pill" data-turns="6" aria-checked="true">6턴</button>
-                  <button type="button" class="pill" data-turns="12" aria-checked="false">12턴</button>
-                  <label class="turn-field" for="turn-input">
-                    <input
-                      type="number"
-                      id="turn-input"
-                      class="turn-input"
-                      inputmode="numeric"
-                      min="2"
-                      max="99"
-                      step="1"
-                      value="6"
-                      aria-label="회의 턴 수 직접 입력 (2~99)"
-                    />
-                    <span aria-hidden="true">턴</span>
-                  </label>
-                  <button type="button" class="pill pill--infinite" data-infinite="1" aria-checked="false">
-                    ∞ 무한
+                <div class="chat-room-members" id="chat-room-members"></div>
+                <div class="chat-room-actions">
+                  <button type="button" class="ghost-btn" id="chat-round-btn">🔄 한 라운드 더</button>
+                  <button type="button" class="ghost-btn" id="chat-finish-btn">🏁 정리하고 끝내기</button>
+                  <button type="button" class="ghost-btn stop-btn" id="chat-stop-btn" hidden>⏹ 대기 중지</button>
+                </div>
+              </header>
+
+              <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+              <div class="chat-composer">
+                <div class="chat-targets" id="chat-targets" role="group" aria-label="호출 대상">
+                  <button type="button" class="target-chip is-active" id="chat-target-all" data-chat-target="all" aria-checked="true">
+                    참여자 전원
                   </button>
+                  <span id="chat-target-members" class="chat-target-members"></span>
                 </div>
+                <form id="chat-form" class="room-form" novalidate>
+                  <label class="sr-only" for="chat-input">메시지</label>
+                  <textarea
+                    id="chat-input"
+                    rows="1"
+                    maxlength="2000"
+                    placeholder="모두에게 메시지…"
+                  ></textarea>
+                  <button type="submit" class="primary-btn send-btn" id="chat-send">보내기</button>
+                </form>
+                <p class="hint chat-hint" id="chat-hint">
+                  답변은 몇 초~몇 분 뒤에 도착해요 · 자동으로 새로워져요
+                </p>
+                <div id="chat-status" class="status-bar" role="status" hidden></div>
               </div>
-
-              <div
-                class="segmented target-row"
-                id="room-target-selector"
-                role="radiogroup"
-                aria-label="1회 질문 대상"
-              >
-                <button type="button" class="seg is-active" data-room-target="muse" role="radio" aria-checked="true">
-                  <span aria-hidden="true">🎧</span> 메타 뮤즈
-                </button>
-                <button type="button" class="seg" data-room-target="pickle" role="radio" aria-checked="false">
-                  <span aria-hidden="true">🥒</span> 피클
-                </button>
-                <button type="button" class="seg" data-room-target="vooy" role="radio" aria-checked="false">
-                  <span aria-hidden="true">⚡</span> Vooy
-                </button>
-                <button type="button" class="seg" data-room-target="claude" role="radio" aria-checked="false">
-                  <span aria-hidden="true">🧠</span> Claude
-                </button>
-                <button type="button" class="seg" data-room-target="gemini" role="radio" aria-checked="false">
-                  <span aria-hidden="true">✨</span> Gemini
-                </button>
-                <button type="button" class="seg" data-room-target="keyring" role="radio" aria-checked="false">
-                  <span aria-hidden="true">🔑</span> 키링
-                </button>
-              </div>
-
-              <form id="room-form" class="room-form" novalidate>
-                <label class="sr-only" for="room-input">메시지</label>
-                <textarea id="room-input" rows="2" maxlength="2000" placeholder="뮤즈에게 한 가지 물어보기"></textarea>
-                <button type="submit" class="primary-btn send-btn" id="room-send">보내기</button>
-              </form>
-              <p class="hint room-hint" id="room-hint">
-                뮤즈에게 1회 질문해요. 답이 오면 이 대화에 남아요.
-              </p>
-              <div id="room-status" class="status-bar" role="status" hidden></div>
             </div>
           </section>
           <!-- 3. 🤝 분담 미션 -->

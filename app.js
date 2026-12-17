@@ -12,18 +12,14 @@
   var CLIENT_ID = String(CONFIG.GOOGLE_CLIENT_ID || "").trim();
 
   var KEY_SESSION = "aiOffice.session.v1";
-  var KEY_MODE = "aiOffice.roomMode.v1";
-  var KEY_TURNS = "aiOffice.roomTurns.v1";
-  var KEY_INFINITE = "aiOffice.roomInfinite.v1";
-  var KEY_ROOM_TARGET = "aiOffice.roomTarget.v1";
   var KEY_ORDER = "aiOffice.order.v1";
+  var KEY_CHAT_ROOM = "aiOffice.chatRoom.v1";
+  var KEY_CHAT_MEMBERS = "aiOffice.chatMembers.v1";
+  var KEY_CHAT_ROLES = "aiOffice.chatRoles.v1";
 
   var ORDER_POLL_MS = 25000; // 비서실 지시: 25초 폴링
-  var ROOM_SYNC_MS = 28000; // 에이전트 채팅방: 28초 동기화
+  var CHAT_POLL_MS = 4000; // 단톡방: 4초마다 새 답변 확인
   var FIRST_CHECK_MS = 2500;
-  var DEFAULT_TURNS = 6;
-  var MIN_TURNS = 2;
-  var MAX_TURNS = 99;
 
   var SPEAKERS = {
     pickle: { key: "pickle", name: "피클AI", emoji: "🥒" },
@@ -91,26 +87,30 @@
     }
   };
 
-  var MEETING_PREFIX = /^\s*\[자동 회의\s*(\d+)\s*\/\s*(\d+|∞)\]\s*(?:주제\s*[:：]\s*)?/;
-
   var els = {};
   var state = {
     session: null,
     tab: "orders",
     target: "muse",
-    roomTarget: "muse",
-    mode: "single",
-    turns: DEFAULT_TURNS,
-    infinite: false,
-    feed: [],
-    feedSignature: "",
     order: null,
-    tidy: false,
-    roomTimer: null,
     orderTimer: null,
     toastTimer: null,
     lastErrorAt: 0,
     busy: false,
+    chat: {
+      rooms: [],
+      roomsLoaded: false,
+      room: null,
+      roomId: null,
+      view: "home",
+      signature: "",
+      pollTimer: null,
+      busy: false,
+      members: { pickle: true, muse: true, vooy: true, claude: true, gemini: true, keyring: true },
+      roles: {},
+      targets: null,
+      forceScroll: false
+    },
     missionMode: "split",
     missionAgents: {
       muse: true,
@@ -243,11 +243,14 @@
     clearSession();
     try {
       sessionStorage.removeItem(KEY_ORDER);
+      sessionStorage.removeItem(KEY_CHAT_ROOM);
     } catch (error) {
       /* ignore */
     }
     state.order = null;
-    state.feed = [];
+    state.chat.room = null;
+    state.chat.roomId = null;
+    state.chat.signature = "";
     stopTimers();
     showLogin("로그인이 만료됐어요. 다시 들어와 주세요.");
   }
@@ -482,25 +485,23 @@
     els.loginScreen.hidden = true;
     els.dashboardEl.hidden = false;
     renderUser();
-    restoreRoomPrefs();
-    renderModeUI();
+    restoreChatPrefs();
+    renderChatCreate();
     renderTarget();
-    switchTab(state.tab);
     restoreOrder();
-    loadFeed();
     restoreMissionPrefs();
     renderMissionMode();
     renderMissionAgents();
+    loadChatRooms();
     loadMissions();
-    startRoomSync();
+    switchTab(state.tab);
     setConnection("ok");
   }
 
   function stopTimers() {
-    if (state.roomTimer) window.clearInterval(state.roomTimer);
     if (state.orderTimer) window.clearTimeout(state.orderTimer);
+    stopChatPoll();
     stopMissionSync();
-    state.roomTimer = null;
     state.orderTimer = null;
   }
 
@@ -508,13 +509,17 @@
     clearSession();
     try {
       sessionStorage.removeItem(KEY_ORDER);
+      sessionStorage.removeItem(KEY_CHAT_ROOM);
     } catch (error) {
       /* ignore */
     }
     stopTimers();
     state.order = null;
-    state.feed = [];
-    state.feedSignature = "";
+    state.chat.room = null;
+    state.chat.roomId = null;
+    state.chat.signature = "";
+    state.chat.rooms = [];
+    state.chat.roomsLoaded = false;
     if (window.google && window.google.accounts && window.google.accounts.id) {
       try {
         window.google.accounts.id.disableAutoSelect();
@@ -537,12 +542,8 @@
     els.panelOrders.hidden = state.tab !== "orders";
     els.panelRoom.hidden = state.tab !== "room";
     els.panelMission.hidden = state.tab !== "mission";
-    if (state.tab === "room") {
-      loadFeed();
-      window.requestAnimationFrame(function () {
-        scrollFeedToBottom(true);
-      });
-    }
+    if (state.tab === "room") enterChatTab();
+    else leaveChatTab();
     if (state.tab === "mission") {
       loadMissions();
       startMissionSync();
@@ -716,198 +717,7 @@
       });
   }
 
-  /* ────────────────────────────── 에이전트 채팅방 ────────────────────────────── */
-
-  function restoreRoomPrefs() {
-    try {
-      var mode = sessionStorage.getItem(KEY_MODE);
-      if (mode === "meeting" || mode === "single") state.mode = mode;
-      var turns = Number(sessionStorage.getItem(KEY_TURNS));
-      if (isFinite(turns) && turns >= MIN_TURNS && turns <= MAX_TURNS) {
-        state.turns = Math.round(turns);
-      }
-      state.infinite = sessionStorage.getItem(KEY_INFINITE) === "1";
-      var roomTarget = sessionStorage.getItem(KEY_ROOM_TARGET);
-      if (roomTarget && Object.prototype.hasOwnProperty.call(SPEAKERS, roomTarget)) {
-        state.roomTarget = roomTarget;
-      }
-    } catch (error) {
-      /* ignore */
-    }
-  }
-
-  function setMode(mode) {
-    state.mode = mode === "meeting" ? "meeting" : "single";
-    try {
-      sessionStorage.setItem(KEY_MODE, state.mode);
-    } catch (error) {
-      /* ignore */
-    }
-    renderModeUI();
-  }
-
-  function setRoomTarget(target) {
-    state.roomTarget = Object.prototype.hasOwnProperty.call(SPEAKERS, target)
-      ? target
-      : "muse";
-    try {
-      sessionStorage.setItem(KEY_ROOM_TARGET, state.roomTarget);
-    } catch (error) {
-      /* ignore */
-    }
-    renderModeUI();
-  }
-
-  function clampTurns(value) {
-    var number = Math.round(Number(value));
-    if (!isFinite(number)) return DEFAULT_TURNS;
-    return Math.min(MAX_TURNS, Math.max(MIN_TURNS, number));
-  }
-
-  function rememberTurns() {
-    try {
-      sessionStorage.setItem(KEY_TURNS, String(state.turns));
-      sessionStorage.setItem(KEY_INFINITE, state.infinite ? "1" : "0");
-    } catch (error) {
-      /* ignore */
-    }
-  }
-
-  function setTurns(turns) {
-    state.turns = clampTurns(turns);
-    state.infinite = false;
-    rememberTurns();
-    renderModeUI();
-  }
-
-  function setInfinite(on) {
-    state.infinite = Boolean(on);
-    rememberTurns();
-    renderModeUI();
-  }
-
-  function renderModeUI() {
-    Array.prototype.forEach.call(els.modeSelector.querySelectorAll(".seg"), function (button) {
-      var active = button.dataset.mode === state.mode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-checked", active ? "true" : "false");
-    });
-
-    var meeting = state.mode === "meeting";
-    els.turnRow.hidden = !meeting;
-    Array.prototype.forEach.call(
-      els.turnRow.querySelectorAll(".pill[data-turns]"),
-      function (button) {
-        var active = !state.infinite && Number(button.dataset.turns) === state.turns;
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-checked", active ? "true" : "false");
-      }
-    );
-    Array.prototype.forEach.call(
-      els.turnRow.querySelectorAll("[data-infinite]"),
-      function (button) {
-        button.classList.toggle("is-active", state.infinite);
-        button.setAttribute("aria-checked", state.infinite ? "true" : "false");
-      }
-    );
-    if (els.turnInput) {
-      if (document.activeElement !== els.turnInput) {
-        els.turnInput.value = String(state.turns);
-      }
-      els.turnInput.disabled = state.infinite;
-    }
-
-    // 1회 질문일 때만 대상 선택을 보여 준다(자동 회의는 3자가 순서대로 발화).
-    els.roomTargetSelector.hidden = meeting;
-    Array.prototype.forEach.call(
-      els.roomTargetSelector.querySelectorAll(".seg"),
-      function (button) {
-        var active = button.dataset.roomTarget === state.roomTarget;
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-checked", active ? "true" : "false");
-      }
-    );
-
-    els.roomHint.classList.toggle("is-meeting", meeting);
-    if (meeting) {
-      els.roomHint.textContent = state.infinite
-        ? "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini → 키링 순서로 끝없이 이어 가요. '회의 중지'를 누를 때까지 계속돼요."
-        : "메타 뮤즈 → 피클AI → Vooy → Claude → Gemini → 키링 순서로 " +
-          state.turns +
-          "턴 회의를 열어요. 마지막 답변까지 자동으로 이어져요.";
-      els.roomInput.placeholder = state.infinite
-        ? "회의 주제 (무한 회의)"
-        : "회의 주제 (예: 다음 주 계획 · " + state.turns + "턴)";
-    } else {
-      var speaker = speakerFor(state.roomTarget);
-      var copy = TARGET_COPY[state.roomTarget] || TARGET_COPY.muse;
-      els.roomHint.textContent = copy.hint + " 답이 오면 이 대화에 남아요.";
-      els.roomInput.placeholder = speaker.name + "에게 한 가지 물어보기";
-    }
-  }
-
-  function startRoomSync() {
-    if (state.roomTimer) window.clearInterval(state.roomTimer);
-    state.roomTimer = window.setInterval(function () {
-      loadFeed({ silent: true });
-    }, ROOM_SYNC_MS);
-  }
-
-  function feedSignature(items) {
-    return items
-      .map(function (item) {
-        return [
-          item.id,
-          item.status,
-          item.acked ? 1 : 0,
-          item.reply ? String(item.reply).length : 0,
-          item.turn_index,
-          item.turns_left
-        ].join(":");
-      })
-      .join("|");
-  }
-
-  function loadFeed(options) {
-    var opts = options || {};
-    return api("/api/agent-chat/feed?limit=100")
-      .then(function (data) {
-        var items = (data && data.items) || [];
-        var signature = feedSignature(items);
-        var changed = signature !== state.feedSignature;
-        state.feed = items;
-        state.feedSignature = signature;
-        if (changed) renderFeed();
-        updateRoomStatus();
-        if (state.tab === "room" && changed) scrollFeedToBottom(false);
-        if (!opts.silent) setConnection("ok");
-        return items;
-      })
-      .catch(function (error) {
-        if (!opts.silent) reportError(error);
-        if (state.tab === "room") {
-          setStatus(els.roomStatus, "서버에 연결하지 못했어요 · 잠시 뒤 다시 확인해요");
-        }
-        return [];
-      });
-  }
-
-  function scrollFeedToBottom(force) {
-    var feed = els.feed;
-    var nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
-    if (force || nearBottom) feed.scrollTop = feed.scrollHeight;
-  }
-
-  function cleanMessage(item) {
-    var raw = String(item.message || "");
-    if (MEETING_PREFIX.test(raw)) return raw.replace(MEETING_PREFIX, "").trim();
-    return raw.trim();
-  }
-
-  function meetingBadge(turn, maxTurns) {
-    var total = Number(maxTurns) > 0 ? maxTurns : "∞";
-    return create("span", "turn-badge", turn + "/" + total);
-  }
+  /* ────────────────────────────── 말풍선(비서실 지시 공용) ────────────────────────────── */
 
   function assistantNode(speaker, text, turnInfo) {
     var row = create("div", "msg msg--assistant");
@@ -916,7 +726,10 @@
     var body = create("div", "msg-body");
     var meta = create("div", "msg-name");
     meta.appendChild(create("span", "", speaker.name));
-    if (turnInfo) meta.appendChild(meetingBadge(turnInfo.turn, turnInfo.maxTurns));
+    if (turnInfo) {
+      var total = Number(turnInfo.maxTurns) > 0 ? turnInfo.maxTurns : "∞";
+      meta.appendChild(create("span", "turn-badge", turnInfo.turn + "/" + total));
+    }
     body.appendChild(meta);
     body.appendChild(create("div", "bubble bubble--" + speaker.key, text));
     row.appendChild(avatar);
@@ -945,213 +758,677 @@
     return row;
   }
 
-  function relayNode(speaker, turn, maxTurns) {
-    var row = create("div", "relay-row");
-    var badge = create("div", "relay-badge");
-    var total = Number(maxTurns) > 0 ? maxTurns : "∞";
-    badge.textContent = "🤝 회의 " + turn + "/" + total + " · " + speaker.name + "에게 전달 중";
-    badge.title = "회의 " + turn + "/" + total + " · " + speaker.name + "에게 전달";
-    row.appendChild(badge);
-    return row;
+  /* ────────────────────────────── 💬 AI 단톡방 (자유 단톡방) ────────────────────────────── */
+
+  var CHAT_AGENTS = [
+    { key: "pickle", label: "피클", emoji: "🥒", source: "pickle", role: "실행·생활 기록" },
+    { key: "muse", label: "메타 뮤즈", emoji: "🎧", source: "web", role: "기획·아이디어" },
+    { key: "vooy", label: "Vooy", emoji: "⚡", source: "vooy", role: "리서치·예약 실무" },
+    { key: "claude", label: "Claude", emoji: "🧠", source: "claude", role: "분석·긴 글 정리" },
+    { key: "gemini", label: "Gemini", emoji: "✨", source: "gemini", role: "자료·사진 확인" },
+    { key: "keyring", label: "키링", emoji: "🔑", source: "keyring", role: "일정·알림 정리" }
+  ];
+
+  var CHAT_STATUS_COPY = {
+    active: { label: "대화 중", className: "chat-status-pill is-active" },
+    closing: { label: "정리 중", className: "chat-status-pill is-closing" },
+    closed: { label: "정리 완료", className: "chat-status-pill is-closed" }
+  };
+
+  function chatAgentInfo(key) {
+    for (var i = 0; i < CHAT_AGENTS.length; i += 1) {
+      if (CHAT_AGENTS[i].key === key) return CHAT_AGENTS[i];
+    }
+    return { key: key, label: key || "에이전트", emoji: "🙂", source: key || "web", role: "" };
   }
 
-  function userNode(item, meeting) {
-    var row = create("div", "msg msg--user");
+  function chatShortName(label) {
+    return label === "메타 뮤즈" ? "뮤즈" : label;
+  }
+
+  function chatRoleFor(room, key) {
+    if (room && room.roles && room.roles[key]) return room.roles[key];
+    var agents = (room && room.agents) || [];
+    for (var i = 0; i < agents.length; i += 1) {
+      if (agents[i].key === key && agents[i].role) return agents[i].role;
+    }
+    return chatAgentInfo(key).role;
+  }
+
+  function chatStatusInfo(status) {
+    return CHAT_STATUS_COPY[status] || CHAT_STATUS_COPY.active;
+  }
+
+  /* ── 환경 설정 저장 ── */
+
+  function restoreChatPrefs() {
+    try {
+      var members = JSON.parse(sessionStorage.getItem(KEY_CHAT_MEMBERS) || "null");
+      if (members && typeof members === "object") {
+        for (var i = 0; i < CHAT_AGENTS.length; i += 1) {
+          var key = CHAT_AGENTS[i].key;
+          if (typeof members[key] === "boolean") state.chat.members[key] = members[key];
+        }
+      }
+      var roles = JSON.parse(sessionStorage.getItem(KEY_CHAT_ROLES) || "null");
+      if (roles && typeof roles === "object") state.chat.roles = roles;
+      var roomId = sessionStorage.getItem(KEY_CHAT_ROOM);
+      if (roomId) state.chat.roomId = roomId;
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function persistChatPrefs() {
+    try {
+      sessionStorage.setItem(KEY_CHAT_MEMBERS, JSON.stringify(state.chat.members));
+      sessionStorage.setItem(KEY_CHAT_ROLES, JSON.stringify(state.chat.roles));
+      if (state.chat.roomId) sessionStorage.setItem(KEY_CHAT_ROOM, state.chat.roomId);
+      else sessionStorage.removeItem(KEY_CHAT_ROOM);
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function selectedChatMembers() {
+    var out = [];
+    for (var i = 0; i < CHAT_AGENTS.length; i += 1) {
+      if (state.chat.members[CHAT_AGENTS[i].key] !== false) out.push(CHAT_AGENTS[i].key);
+    }
+    return out;
+  }
+
+  function chatRoleValue(key) {
+    var raw = state.chat.roles[key];
+    if (typeof raw === "string" && raw.trim()) return raw;
+    return chatAgentInfo(key).role;
+  }
+
+  /* ── 2A. 단톡방 만들기 · 지난 단톡방 ── */
+
+  function renderChatCreate() {
+    if (!els.chatMembers) return;
+    Array.prototype.forEach.call(els.chatMembers.querySelectorAll(".agent-chip"), function (button) {
+      var on = state.chat.members[button.dataset.chatAgent] !== false;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    var keys = selectedChatMembers();
+    els.chatMemberCount.textContent = keys.length + "명 선택";
+
+    var wrap = els.chatRoleList;
+    wrap.textContent = "";
+    keys.forEach(function (key) {
+      var info = chatAgentInfo(key);
+      var row = create("label", "chat-role-row");
+      var who = create("span", "chat-role-who");
+      who.appendChild(create("span", "chat-role-emoji", info.emoji));
+      who.appendChild(create("span", "chat-role-name", info.label));
+      row.appendChild(who);
+      var input = create("input", "chat-role-input");
+      input.type = "text";
+      input.maxLength = 60;
+      input.dataset.chatRoleInput = key;
+      input.value = chatRoleValue(key);
+      input.placeholder = info.role;
+      input.setAttribute("aria-label", info.label + " 역할");
+      row.appendChild(input);
+      wrap.appendChild(row);
+    });
+
+    if (!keys.length) {
+      els.chatCreateHint.textContent = "참여 멤버를 한 명 이상 골라 주세요.";
+    } else {
+      els.chatCreateHint.textContent =
+        keys.length + "명에게 미션과 역할이 전달돼요. 역할 칸은 비워도 기본 역할이 들어가요.";
+    }
+    els.chatCreateBtn.disabled = keys.length === 0;
+  }
+
+  function toggleChatMember(key) {
+    if (!Object.prototype.hasOwnProperty.call(state.chat.members, key)) return;
+    state.chat.members[key] = state.chat.members[key] === false;
+    persistChatPrefs();
+    renderChatCreate();
+  }
+
+  function createChatRoom(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    var mission = els.chatMission.value.trim();
+    var keys = selectedChatMembers();
+    if (!mission) {
+      toast("미션을 먼저 적어 주세요");
+      els.chatMission.focus();
+      return;
+    }
+    if (!keys.length) {
+      toast("참여 멤버를 한 명 이상 골라 주세요");
+      return;
+    }
+    if (state.chat.busy) return;
+    var roles = {};
+    keys.forEach(function (key) {
+      var value = chatRoleValue(key).trim();
+      if (value) roles[key] = value;
+    });
+    state.chat.busy = true;
+    setBusy(els.chatCreateBtn, true);
+    setStatus(els.chatCreateStatus, "단톡방을 여는 중…");
+    api("/api/chatroom/rooms", { method: "POST", body: { mission: mission, agents: keys, roles: roles } })
+      .then(function (data) {
+        var room = data && data.room;
+        els.chatMission.value = "";
+        setStatus(els.chatCreateStatus, null);
+        if (room) {
+          state.chat.roomId = room.id;
+          state.chat.room = room;
+          state.chat.signature = roomSignature(room);
+          state.chat.targets = null;
+          state.chat.forceScroll = true;
+          persistChatPrefs();
+          setChatView("room");
+          renderChatRoom();
+          updateChatBadge();
+          startChatPoll();
+          toast("단톡방을 열었어요 · " + (room.agents || []).length + "명에게 미션을 전달했어요");
+          loadChatRooms({ silent: true });
+        }
+      })
+      .catch(function (error) {
+        setStatus(els.chatCreateStatus, null);
+        reportError(error);
+      })
+      .then(function () {
+        state.chat.busy = false;
+        setBusy(els.chatCreateBtn, false);
+        renderChatCreate();
+        if (state.chat.room && state.chat.view === "room") renderChatRoom();
+      });
+  }
+
+  function loadChatRooms(options) {
+    var opts = options || {};
+    if (!state.session && !state.started) return Promise.resolve([]);
+    return api("/api/chatroom/rooms?limit=20")
+      .then(function (data) {
+        state.chat.rooms = (data && data.rooms) || [];
+        state.chat.roomsLoaded = true;
+        renderChatHistory();
+        updateChatBadge();
+        return state.chat.rooms;
+      })
+      .catch(function (error) {
+        if (!opts.silent) reportError(error);
+        return [];
+      });
+  }
+
+  function renderChatHistory() {
+    var list = els.chatHistoryList;
+    if (!list) return;
+    list.textContent = "";
+    if (els.chatHistorySync) {
+      els.chatHistorySync.textContent = state.chat.roomsLoaded
+        ? "마지막 확인 " + clockText(new Date())
+        : "";
+    }
+    if (!state.chat.rooms.length) {
+      list.appendChild(
+        create("p", "history-empty", "아직 연 단톡방이 없어요. 위에서 첫 단톡방을 열어 보세요.")
+      );
+      return;
+    }
+    state.chat.rooms.forEach(function (room) {
+      var item = create("button", "chat-history-item");
+      item.type = "button";
+      item.dataset.roomId = room.id;
+      var top = create("span", "chat-history-top");
+      top.appendChild(create("span", "chat-history-title", room.title || room.mission || "단톡방"));
+      var status = chatStatusInfo(room.status);
+      top.appendChild(create("span", "chat-history-status " + status.className, status.label));
+      item.appendChild(top);
+
+      var meta = create("span", "chat-history-members");
+      (room.agents || []).forEach(function (agent) {
+        var info = chatAgentInfo(agent.key);
+        meta.appendChild(create("span", "chat-history-emoji", agent.emoji || info.emoji));
+      });
+      meta.appendChild(
+        create(
+          "span",
+          "chat-history-meta",
+          (room.agents || []).length + "명 · " + ampmTime(room.updated_at || room.created_at)
+        )
+      );
+      item.appendChild(meta);
+
+      var last = room.last_message;
+      if (last) {
+        var previewText = String(last.text || "").replace(/\s+/g, " ").trim();
+        var who = last.kind === "user" ? "나" : last.label || chatAgentInfo(last.agent).label || "";
+        if (last.status === "pending") previewText = "답변 대기 중…";
+        if (last.status === "stopped") previewText = "답변이 취소됐어요";
+        if (!previewText) previewText = "…";
+        if (previewText.length > 90) previewText = previewText.slice(0, 90) + "…";
+        item.appendChild(create("span", "chat-history-preview", (who ? who + ": " : "") + previewText));
+      }
+      if (Number(room.pending_count) > 0) {
+        item.appendChild(create("span", "chat-history-pending", "대기 " + room.pending_count + "건"));
+      }
+      list.appendChild(item);
+    });
+  }
+
+  /* ── 2B. 단톡방 대화 화면 ── */
+
+  function roomSignature(room) {
+    if (!room) return "";
+    var messages = (room.messages || []).map(function (msg) {
+      return [msg.id, msg.kind, msg.status || "", String(msg.text || "").length].join(":");
+    });
+    return [room.id, room.status, room.round, room.pending_count || 0, room.title, messages.join("|")].join("~");
+  }
+
+  function setChatView(view) {
+    state.chat.view = view === "room" ? "room" : "home";
+    els.chatHome.hidden = state.chat.view !== "home";
+    els.chatRoomEl.hidden = state.chat.view !== "room";
+    if (state.chat.view === "home") stopChatPoll();
+  }
+
+  function enterChatTab() {
+    if (state.chat.roomId) {
+      setChatView("room");
+      renderChatRoom();
+      loadChatRoom({ force: true });
+      startChatPoll();
+    } else {
+      setChatView("home");
+      loadChatRooms();
+    }
+  }
+
+  function leaveChatTab() {
+    stopChatPoll();
+  }
+
+  function startChatPoll() {
+    stopChatPoll();
+    state.chat.pollTimer = window.setInterval(function () {
+      if (state.tab === "room" && state.chat.view === "room" && state.chat.roomId) {
+        loadChatRoom({ silent: true });
+      }
+    }, CHAT_POLL_MS);
+  }
+
+  function stopChatPoll() {
+    if (state.chat.pollTimer) window.clearInterval(state.chat.pollTimer);
+    state.chat.pollTimer = null;
+  }
+
+  function openChatRoom(roomId) {
+    state.chat.roomId = roomId;
+    state.chat.room = null;
+    state.chat.signature = "";
+    state.chat.targets = null;
+    persistChatPrefs();
+    setChatView("room");
+    renderChatRoom();
+    loadChatRoom({ force: true });
+    startChatPoll();
+  }
+
+  function backToChatHome() {
+    state.chat.roomId = null;
+    state.chat.room = null;
+    state.chat.signature = "";
+    persistChatPrefs();
+    setChatView("home");
+    loadChatRooms({ silent: true });
+  }
+
+  function loadChatRoom(options) {
+    var opts = options || {};
+    var roomId = state.chat.roomId;
+    if (!roomId) return Promise.resolve(null);
+    return api("/api/chatroom/rooms/" + encodeURIComponent(roomId))
+      .then(function (data) {
+        if (state.chat.roomId !== roomId) return null;
+        var room = data && data.room;
+        if (!room) return null;
+        var signature = roomSignature(room);
+        var changed = signature !== state.chat.signature;
+        state.chat.room = room;
+        state.chat.signature = signature;
+        if (changed || opts.force) renderChatRoom();
+        updateChatBadge();
+        return room;
+      })
+      .catch(function (error) {
+        if (error && error.status === 404) {
+          toast("이 단톡방을 찾을 수 없어요");
+          backToChatHome();
+          return null;
+        }
+        if (!opts.silent) reportError(error);
+        setStatus(els.chatStatus, "서버에 연결하지 못했어요 · 잠시 뒤 다시 확인해요");
+        return null;
+      });
+  }
+
+  function updateChatBadge() {
+    if (!els.roomBadge) return;
+    var pending = 0;
+    if (state.chat.room && state.chat.view === "room") {
+      pending = Number(state.chat.room.pending_count) || 0;
+    } else {
+      state.chat.rooms.forEach(function (room) {
+        pending += Number(room.pending_count) || 0;
+      });
+    }
+    if (pending > 0) {
+      els.roomBadge.textContent = String(pending);
+      els.roomBadge.hidden = false;
+    } else {
+      els.roomBadge.hidden = true;
+    }
+  }
+
+  function chatTargetKeys(room) {
+    var members = (room.agents || []).map(function (agent) {
+      return agent.key;
+    });
+    var picked = state.chat.targets;
+    if (!picked || !picked.length) return null;
+    var valid = picked.filter(function (key) {
+      return members.indexOf(key) >= 0;
+    });
+    return valid.length ? valid : null;
+  }
+
+  function renderChatTargets(room) {
+    var members = room.agents || [];
+    var picked = chatTargetKeys(room);
+    els.chatTargetAll.classList.toggle("is-active", !picked);
+    els.chatTargetAll.setAttribute("aria-checked", !picked ? "true" : "false");
+    els.chatTargetAll.textContent = "참여자 전원 (" + members.length + ")";
+
+    var wrap = els.chatTargetMembers;
+    wrap.textContent = "";
+    members.forEach(function (agent) {
+      var info = chatAgentInfo(agent.key);
+      var on = Boolean(picked && picked.indexOf(agent.key) >= 0);
+      var button = create("button", "target-chip" + (on ? " is-active" : ""));
+      button.type = "button";
+      button.dataset.chatTarget = agent.key;
+      button.setAttribute("role", "checkbox");
+      button.setAttribute("aria-checked", on ? "true" : "false");
+      button.appendChild(create("span", "target-chip-emoji", agent.emoji || info.emoji));
+      button.appendChild(create("span", "", "@" + chatShortName(info.label)));
+      wrap.appendChild(button);
+    });
+  }
+
+  function toggleChatTarget(key) {
+    var room = state.chat.room;
+    if (!room) return;
+    var members = (room.agents || []).map(function (agent) {
+      return agent.key;
+    });
+    if (key === "all") {
+      state.chat.targets = null;
+    } else {
+      var current = chatTargetKeys(room);
+      if (!current) {
+        // 전원 선택 상태에서 한 명을 누르면 그 한 명만 부른다.
+        state.chat.targets = [key];
+      } else {
+        var index = current.indexOf(key);
+        if (index >= 0) current.splice(index, 1);
+        else current.push(key);
+        var all = members.length > 0 && members.every(function (member) {
+          return current.indexOf(member) >= 0;
+        });
+        state.chat.targets = !current.length || all ? null : current;
+      }
+    }
+    renderChatTargets(room);
+    updateChatHint();
+  }
+
+  function updateChatHint() {
+    var room = state.chat.room;
+    if (!room) return;
+    var closing = room.status === "closing";
+    els.chatInput.disabled = closing;
+    els.chatSend.disabled = closing || state.chat.busy;
+    if (closing) {
+      els.chatHint.textContent = "피클이 최종 정리를 쓰고 있어요 · 끝나면 정리 완료로 바뀌어요";
+      els.chatInput.placeholder = "최종 정리 중…";
+      return;
+    }
+    var picked = chatTargetKeys(room);
+    if (!picked) {
+      els.chatHint.textContent = "참여자 전원에게 보내요 · 위 칩으로 특정 멤버만 부를 수 있어요";
+      els.chatInput.placeholder = "모두에게 메시지…";
+    } else {
+      var names = picked.map(function (key) {
+        return "@" + chatShortName(chatAgentInfo(key).label);
+      });
+      els.chatHint.textContent = names.join(" ") + "에게만 보내요 · '참여자 전원'을 누르면 전원에게 가요";
+      els.chatInput.placeholder =
+        names.length === 1 ? names[0] + "에게 메시지…" : "선택한 멤버에게 메시지…";
+    }
+  }
+
+  function renderChatHeader(room) {
+    els.chatRoomTitle.textContent = room.title || room.mission || "단톡방";
+    els.chatRoomMission.textContent = room.mission || "";
+    var status = chatStatusInfo(room.status);
+    els.chatRoomStatusPill.textContent = status.label;
+    els.chatRoomStatusPill.className = status.className;
+
+    var members = els.chatRoomMembers;
+    members.textContent = "";
+    (room.agents || []).forEach(function (agent) {
+      var info = chatAgentInfo(agent.key);
+      var chip = create("span", "chat-member-badge");
+      chip.appendChild(create("span", "chat-member-emoji", agent.emoji || info.emoji));
+      chip.appendChild(create("span", "chat-member-name", agent.label || info.label));
+      var role = chatRoleFor(room, agent.key);
+      if (role) chip.appendChild(create("span", "chat-member-role", role));
+      members.appendChild(chip);
+    });
+
+    var pending = Number(room.pending_count) || 0;
+    var active = room.status === "active";
+    els.chatRoundBtn.disabled = state.chat.busy || !active;
+    els.chatFinishBtn.disabled = state.chat.busy || !active;
+    els.chatFinishBtn.textContent =
+      room.status === "closing"
+        ? "🏁 정리 중…"
+        : room.status === "closed"
+          ? "🏁 정리 완료"
+          : "🏁 정리하고 끝내기";
+    els.chatRoundBtn.textContent = "🔄 한 라운드 더" + (Number(room.round) > 1 ? " (라운드 " + room.round + ")" : "");
+    els.chatStopBtn.hidden = !(pending > 0 || room.status === "closing");
+    els.chatStopBtn.disabled = state.chat.busy;
+  }
+
+  function chatMessageNode(msg, room) {
+    if (msg.kind === "system") {
+      var systemRow = create("div", "chat-system-row");
+      systemRow.appendChild(create("span", "chat-system-pill", msg.text || ""));
+      return systemRow;
+    }
+    if (msg.kind === "user") {
+      var userRow = create("div", "msg msg--user");
+      var userBody = create("div", "msg-body");
+      var userMeta = create("div", "msg-name");
+      userMeta.appendChild(create("span", "", "나"));
+      if (Number(msg.round) > 1) userMeta.appendChild(create("span", "turn-badge", "라운드 " + msg.round));
+      if (msg.created_at) userMeta.appendChild(create("span", "msg-time", timeText(msg.created_at)));
+      userBody.appendChild(userMeta);
+      userBody.appendChild(create("div", "bubble bubble--user", msg.text || ""));
+      userRow.appendChild(userBody);
+      return userRow;
+    }
+
+    var agentKey = msg.agent || "pickle";
+    var info = chatAgentInfo(agentKey);
+    var isFinal = msg.kind === "final";
+    var row = create("div", "msg msg--assistant");
+    var avatar = create("div", "avatar avatar--" + agentKey, msg.emoji || info.emoji);
+    avatar.setAttribute("aria-hidden", "true");
     var body = create("div", "msg-body");
     var meta = create("div", "msg-name");
-    meta.appendChild(create("span", "", "나"));
-    if (meeting) meta.appendChild(meetingBadge(Number(item.turn_index) || 1, Number(item.max_turns) || 0));
-    else meta.appendChild(create("span", "turn-badge", targetBadge(item.source)));
-    if (item.created_at) meta.appendChild(create("span", "msg-time", timeText(item.created_at)));
+    meta.appendChild(create("span", "chat-msg-name", msg.label || info.label));
+    var role = msg.role || chatRoleFor(room, agentKey);
+    if (role) meta.appendChild(create("span", "chat-role-badge", role));
+    if (isFinal) meta.appendChild(create("span", "turn-badge chat-final-badge", "🏁 최종 정리"));
+    if (msg.created_at) meta.appendChild(create("span", "msg-time", timeText(msg.created_at)));
     body.appendChild(meta);
-    body.appendChild(create("div", "bubble bubble--user", cleanMessage(item)));
+
+    if (msg.status === "pending") {
+      var typing = create("div", "typing");
+      var dots = create("span", "dots");
+      dots.appendChild(create("span"));
+      dots.appendChild(create("span"));
+      dots.appendChild(create("span"));
+      typing.appendChild(dots);
+      typing.appendChild(
+        create("span", "", isFinal ? "최종 정리를 쓰고 있어요" : "내 역할로 답을 준비하고 있어요")
+      );
+      body.appendChild(typing);
+    } else if (msg.status === "stopped") {
+      body.appendChild(create("div", "chat-stopped-bubble", "⏹ 답변을 기다리지 않고 취소했어요"));
+    } else {
+      body.appendChild(
+        create("div", isFinal ? "bubble bubble--final" : "bubble bubble--" + agentKey, msg.text || "(빈 답변)")
+      );
+    }
+    row.appendChild(avatar);
     row.appendChild(body);
     return row;
   }
 
-  function feedItemNode(item) {
-    var block = create("article", "chat-block");
-    block.dataset.id = item.id || "";
-
-    var turn = Number(item.turn_index) || 1;
-    var maxTurns = Number(item.max_turns) || 0;
-    var meeting = Boolean(item.meeting_id) && (maxTurns === 0 || maxTurns > 1);
-    var responder = speakerFor(item.source);
-
-    // 분담 미션 항목은 긴 지시문 대신 한 줄 배지로 보여 준다(진행 상황은 🤝 분담 미션 탭에 있다).
-    if (item.mission_id) {
-      var missionRow = create("div", "relay-row");
-      var missionChip = create("div", "relay-badge mission-feed-badge");
-      missionChip.textContent =
-        (item.mission_role === "synthesize" ? "🏁 종합 · " : "🤝 분담 미션 · ") + (item.topic || "");
-      missionRow.appendChild(missionChip);
-      block.appendChild(missionRow);
-      if (item.reply) {
-        block.appendChild(assistantNode(responder, item.reply, null));
-      } else if (item.status === "pending") {
-        block.appendChild(typingNode(responder, "답변을 기다려요"));
-      }
-      return block;
+  function renderChatRoom() {
+    var room = state.chat.room;
+    if (!room) {
+      els.chatRoomTitle.textContent = "단톡방 불러오는 중…";
+      els.chatRoomMission.textContent = "";
+      els.chatRoomMembers.textContent = "";
+      return;
     }
+    renderChatHeader(room);
+    renderChatTargets(room);
+    updateChatHint();
 
-    if (meeting && turn > 1) {
-      block.appendChild(relayNode(responder, turn, maxTurns));
-    } else {
-      block.appendChild(userNode(item, meeting));
-    }
-
-    if (item.reply) {
-      block.appendChild(assistantNode(responder, item.reply, meeting ? { turn: turn, maxTurns: maxTurns } : null));
-    } else if (item.status === "pending") {
-      block.appendChild(typingNode(responder, "다음 답변을 기다려요"));
-    }
-    if (item.stopped) {
-      block.appendChild(create("p", "stop-note", "⏹ 중지된 회의예요 · 이 턴은 더 진행되지 않아요"));
-    }
-    return block;
-  }
-
-  function renderFeed() {
-    var feed = els.feed;
-    var atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
-    feed.textContent = "";
-
-    if (!state.feed.length) {
+    var box = els.chatMessages;
+    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    box.textContent = "";
+    var messages = room.messages || [];
+    if (!messages.length) {
       var empty = create("div", "empty-state");
       empty.appendChild(create("span", "emoji", "💬"));
-      empty.appendChild(
-        create(
-          "p",
-          "",
-          "아직 대화가 없어요. 아래에 첫 질문을 보내면 여기서 피클AI·메타 뮤즈·Vooy·Claude·Gemini·키링과 이어집니다."
-        )
-      );
-      feed.appendChild(empty);
-      applyTidyState();
+      empty.appendChild(create("p", "", "아직 대화가 없어요. 아래에 메시지를 보내면 여기서 단톡방이 시작돼요."));
+      box.appendChild(empty);
       return;
     }
-
     var fragment = document.createDocumentFragment();
-    state.feed.forEach(function (item) {
-      if (item && item.id) fragment.appendChild(feedItemNode(item));
+    messages.forEach(function (msg) {
+      if (msg && msg.id) fragment.appendChild(chatMessageNode(msg, room));
     });
-    feed.appendChild(fragment);
-    applyTidyState();
-    if (atBottom) feed.scrollTop = feed.scrollHeight;
-  }
-
-  function updateRoomStatus() {
-    var pending = state.feed.filter(function (item) {
-      return item.status === "pending";
-    }).length;
-    if (pending > 0) {
-      setStatus(
-        els.roomStatus,
-        "다음 답변을 기다려요 · 대기 " + pending + "건 · 28초마다 새로 확인해요"
-      );
-    } else {
-      setStatus(els.roomStatus, "마지막 확인 " + clockText(new Date()));
-    }
-    var badge = els.roomBadge;
-    if (pending > 0) {
-      badge.textContent = String(pending);
-      badge.hidden = false;
-    } else {
-      badge.hidden = true;
-    }
-    renderStopButton();
-  }
-
-  function activeMeeting() {
-    var latest = null;
-    state.feed.forEach(function (item) {
-      if (item && item.meeting_id && !item.stopped) latest = item;
-    });
-    if (!latest) return null;
-    var pending = state.feed.some(function (item) {
-      return item && item.meeting_id === latest.meeting_id && item.status === "pending";
-    });
-    return pending ? latest : null;
-  }
-
-  function renderStopButton() {
-    if (!els.stopBtn) return;
-    var active = activeMeeting();
-    els.stopBtn.hidden = !active;
-    if (active) {
-      els.stopBtn.textContent =
-        Number(active.max_turns) === 0 ? "⏹ 무한 회의 중지" : "⏹ 회의 중지";
+    box.appendChild(fragment);
+    if (atBottom || state.chat.forceScroll) {
+      box.scrollTop = box.scrollHeight;
+      state.chat.forceScroll = false;
     }
   }
 
-  function stopMeeting() {
-    var meeting = activeMeeting();
-    if (!meeting) {
-      toast("지금 진행 중인 회의가 없어요");
+  function sendChatMessage(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    var room = state.chat.room;
+    if (!room || state.chat.busy) return;
+    if (room.status === "closing") {
+      toast("피클이 최종 정리를 쓰고 있어요");
       return;
     }
-    setStatus(els.roomStatus, "회의를 멈추는 중…");
-    api("/api/muse-chat/stop", { method: "POST", body: { meeting_id: meeting.meeting_id } })
-      .then(function () {
-        toast("회의를 멈췄어요 · 다음 턴은 생기지 않아요");
-        return loadFeed();
-      })
-      .catch(function (error) {
-        reportError(error);
-        updateRoomStatus();
-      });
-  }
-
-  function applyTidyState() {
-    els.feed.classList.toggle("is-tidy", state.tidy);
-    els.tidyBtn.disabled = state.tidy;
-    els.restoreBtn.disabled = !state.tidy;
-  }
-
-  function sendRoomMessage(event) {
-    event.preventDefault();
-    var text = els.roomInput.value.trim();
-    if (!text || state.busy) return;
-
-    var meeting = state.mode === "meeting";
-    state.busy = true;
-    setBusy(els.roomSend, true);
-
-    api("/api/muse-chat/send", {
+    var text = els.chatInput.value.trim();
+    if (!text) {
+      els.chatInput.focus();
+      return;
+    }
+    state.chat.busy = true;
+    els.chatSend.disabled = true;
+    var picked = chatTargetKeys(room);
+    var payload = { message: text };
+    if (picked) payload.targets = picked;
+    api("/api/chatroom/rooms/" + encodeURIComponent(room.id) + "/messages", {
       method: "POST",
-      body: meeting
-        ? {
-            message: text,
-            source: "web",
-            meeting_turns: state.turns,
-            infinite: state.infinite
-          }
-        : {
-            message: text,
-            source: sourceForTarget(state.roomTarget),
-            meeting_turns: 1
-          }
+      body: payload
     })
       .then(function (data) {
-        els.roomInput.value = "";
-        if (data && data.item) {
-          state.feed = state.feed.concat([data.item]);
-          state.feedSignature = "";
-          renderFeed();
-          window.requestAnimationFrame(function () {
-            scrollFeedToBottom(true);
-          });
-          updateRoomStatus();
+        els.chatInput.value = "";
+        if (data && data.room) {
+          state.chat.room = data.room;
+          state.chat.signature = roomSignature(data.room);
+          state.chat.forceScroll = true;
+          renderChatRoom();
+          updateChatBadge();
         }
-        return loadFeed();
+        return loadChatRooms({ silent: true });
       })
       .catch(function (error) {
         reportError(error);
       })
       .then(function () {
-        state.busy = false;
-        setBusy(els.roomSend, false);
+        state.chat.busy = false;
+        updateChatHint();
+        if (state.chat.room) renderChatRoom();
       });
+  }
+
+  function runChatAction(path, busyLabel, successMessage) {
+    var room = state.chat.room;
+    if (!room || state.chat.busy) return;
+    state.chat.busy = true;
+    setStatus(els.chatStatus, busyLabel);
+    renderChatHeader(room);
+    api("/api/chatroom/rooms/" + encodeURIComponent(room.id) + "/" + path, { method: "POST" })
+      .then(function (data) {
+        if (data && data.room) {
+          state.chat.room = data.room;
+          state.chat.signature = roomSignature(data.room);
+          state.chat.forceScroll = true;
+        }
+        setStatus(els.chatStatus, null);
+        if (successMessage) toast(successMessage);
+        renderChatRoom();
+        updateChatBadge();
+        loadChatRooms({ silent: true });
+      })
+      .catch(function (error) {
+        setStatus(els.chatStatus, null);
+        reportError(error);
+        renderChatRoom();
+      })
+      .then(function () {
+        state.chat.busy = false;
+        renderChatRoom();
+      });
+  }
+
+  function nextChatRound() {
+    runChatAction("next-round", "한 라운드 더 의견을 받는 중…", "한 라운드 더 의견을 요청했어요");
+  }
+
+  function finishChatRoom() {
+    runChatAction("finish", "피클에게 최종 정리를 맡기는 중…", "피클에게 최종 정리를 맡겼어요");
+  }
+
+  function stopChatRoom() {
+    runChatAction("stop", "대기 중인 답변을 취소하는 중…", "대기 중인 답변을 취소했어요");
   }
 
   /* ────────────────────────────── 🤝 분담 미션 ────────────────────────────── */
@@ -1665,65 +1942,46 @@
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") sendOrder(event);
     });
 
-    els.modeSelector.addEventListener("click", function (event) {
-      var button = event.target.closest(".seg");
-      if (!button || !button.dataset.mode) return;
-      setMode(button.dataset.mode);
+    els.chatMembers.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-chat-agent]");
+      if (!button || !button.dataset.chatAgent) return;
+      toggleChatMember(button.dataset.chatAgent);
     });
 
-    els.turnRow.addEventListener("click", function (event) {
-      var infiniteButton = event.target.closest("[data-infinite]");
-      if (infiniteButton) {
-        setInfinite(!state.infinite);
-        return;
-      }
-      var button = event.target.closest(".pill[data-turns]");
-      if (!button || !button.dataset.turns) return;
-      setTurns(button.dataset.turns);
+    els.chatRoleList.addEventListener("input", function (event) {
+      var input = event.target.closest("[data-chat-role-input]");
+      if (!input) return;
+      state.chat.roles[input.dataset.chatRoleInput] = input.value;
+      persistChatPrefs();
     });
 
-    if (els.turnInput) {
-      els.turnInput.addEventListener("input", function () {
-        var value = Number(els.turnInput.value);
-        if (!isFinite(value) || value <= 0) return;
-        state.turns = clampTurns(value);
-        state.infinite = false;
-        rememberTurns();
-        renderModeUI();
-      });
-      els.turnInput.addEventListener("change", function () {
-        setTurns(els.turnInput.value);
-      });
-    }
-
-    if (els.stopBtn) {
-      els.stopBtn.addEventListener("click", stopMeeting);
-    }
-
-    els.roomTargetSelector.addEventListener("click", function (event) {
-      var button = event.target.closest(".seg");
-      if (!button || !button.dataset.roomTarget) return;
-      setRoomTarget(button.dataset.roomTarget);
+    els.chatCreateForm.addEventListener("submit", createChatRoom);
+    els.chatMission.addEventListener("keydown", function (event) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") createChatRoom(event);
     });
 
-    els.roomForm.addEventListener("submit", sendRoomMessage);
-    els.roomInput.addEventListener("keydown", function (event) {
+    els.chatHistoryList.addEventListener("click", function (event) {
+      var item = event.target.closest("[data-room-id]");
+      if (item && item.dataset.roomId) openChatRoom(item.dataset.roomId);
+    });
+
+    els.chatBackBtn.addEventListener("click", backToChatHome);
+    els.chatRoundBtn.addEventListener("click", nextChatRound);
+    els.chatFinishBtn.addEventListener("click", finishChatRoom);
+    els.chatStopBtn.addEventListener("click", stopChatRoom);
+
+    els.chatTargets.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-chat-target]");
+      if (!button) return;
+      toggleChatTarget(button.dataset.chatTarget);
+    });
+
+    els.chatForm.addEventListener("submit", sendChatMessage);
+    els.chatInput.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        sendRoomMessage(event);
+        sendChatMessage(event);
       }
-    });
-
-    els.tidyBtn.addEventListener("click", function () {
-      state.tidy = true;
-      applyTidyState();
-      toast("화면에서만 정리했어요 · 서버 기록은 그대로예요");
-    });
-
-    els.restoreBtn.addEventListener("click", function () {
-      state.tidy = false;
-      applyTidyState();
-      toast("정리하기 전 화면으로 되돌렸어요");
     });
 
     if (els.missionForm) {
@@ -1759,7 +2017,10 @@
 
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible" && state.session) {
-        loadFeed({ silent: true });
+        if (state.tab === "room") {
+          if (state.chat.roomId && state.chat.view === "room") loadChatRoom({ silent: true });
+          else loadChatRooms({ silent: true });
+        }
         if (state.order && state.order.status === "pending") checkOrderAnswer();
         if (state.tab === "mission") loadMissions({ silent: true });
       }
@@ -1786,20 +2047,36 @@
     els.orderSend = el("order-send");
     els.orderStatus = el("order-status");
     els.orderThread = el("order-thread");
-    els.feed = el("feed");
     els.roomBadge = el("room-badge");
-    els.tidyBtn = el("tidy-btn");
-    els.restoreBtn = el("restore-btn");
-    els.modeSelector = el("mode-selector");
-    els.turnRow = el("turn-row");
-    els.turnInput = el("turn-input");
-    els.stopBtn = el("stop-btn");
-    els.roomTargetSelector = el("room-target-selector");
-    els.roomForm = el("room-form");
-    els.roomInput = el("room-input");
-    els.roomSend = el("room-send");
-    els.roomHint = el("room-hint");
-    els.roomStatus = el("room-status");
+    els.chatHome = el("chat-home");
+    els.chatRoomEl = el("chat-room");
+    els.chatMembers = el("chat-members");
+    els.chatMemberCount = el("chat-member-count");
+    els.chatRoleList = el("chat-role-list");
+    els.chatCreateForm = el("chat-create-form");
+    els.chatMission = el("chat-mission");
+    els.chatCreateHint = el("chat-create-hint");
+    els.chatCreateBtn = el("chat-create-btn");
+    els.chatCreateStatus = el("chat-create-status");
+    els.chatHistoryList = el("chat-history-list");
+    els.chatHistorySync = el("chat-history-sync");
+    els.chatBackBtn = el("chat-back-btn");
+    els.chatRoomTitle = el("chat-room-title");
+    els.chatRoomMission = el("chat-room-mission");
+    els.chatRoomStatusPill = el("chat-room-status-pill");
+    els.chatRoomMembers = el("chat-room-members");
+    els.chatRoundBtn = el("chat-round-btn");
+    els.chatFinishBtn = el("chat-finish-btn");
+    els.chatStopBtn = el("chat-stop-btn");
+    els.chatMessages = el("chat-messages");
+    els.chatTargets = el("chat-targets");
+    els.chatTargetAll = el("chat-target-all");
+    els.chatTargetMembers = el("chat-target-members");
+    els.chatForm = el("chat-form");
+    els.chatInput = el("chat-input");
+    els.chatSend = el("chat-send");
+    els.chatHint = el("chat-hint");
+    els.chatStatus = el("chat-status");
     els.panelMission = el("tab-mission");
     els.missionForm = el("mission-form");
     els.missionInput = el("mission-input");
