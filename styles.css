@@ -2407,3 +2407,1339 @@ button {
     text-align: center;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   💬 카톡방 UI — 슬림 헤더 · 카톡 말풍선 · 슬림 입력창
+   테마(4) · 글자체(4) · 글자 크기(13~20px) 는 #tab-room 의 data 속성과
+   --chat-size 변수로 갈아끼운다. (localStorage 저장은 app.js)
+   ══════════════════════════════════════════════════════════════════════ */
+
+#tab-room {
+  --chat-size: 15px;
+  --chat-font: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic",
+    "Noto Sans KR", "Noto Sans CJK KR", "Noto Sans", system-ui, sans-serif;
+  background: var(--kt-bg, #bacee0);
+}
+
+/* ── 테마 4종 ── */
+#tab-room[data-chat-theme="sky"] {
+  --kt-bg: #bacee0;
+  --kt-head: #aec5d8;
+  --kt-panel: #ffffff;
+  --kt-ink: #1a1b1e;
+  --kt-ink-soft: #3f4650;
+  --kt-muted: #5b6875;
+  --kt-line: rgba(20, 35, 50, 0.13);
+  --kt-me: #fee500;
+  --kt-me-ink: #3b3407;
+  --kt-ai: #ffffff;
+  --kt-ai-ink: #1a1b1e;
+  --kt-time: rgba(20, 35, 50, 0.55);
+  --kt-system-bg: rgba(255, 255, 255, 0.66);
+  --kt-system-ink: #3f4650;
+  --kt-accent: #fee500;
+  --kt-accent-ink: #3b3407;
+  --kt-chip-bg: #ffffff;
+  --kt-avatar-bg: rgba(255, 255, 255, 0.9);
+}
+
+#tab-room[data-chat-theme="dark"] {
+  --kt-bg: #1a1c20;
+  --kt-head: #23262b;
+  --kt-panel: #262a30;
+  --kt-ink: #edeff2;
+  --kt-ink-soft: #c7ccd4;
+  --kt-muted: #98a1ac;
+  --kt-line: rgba(255, 255, 255, 0.13);
+  --kt-me: #4b525c;
+  --kt-me-ink: #ffffff;
+  --kt-ai: #2a2f36;
+  --kt-ai-ink: #e9ecf0;
+  --kt-time: rgba(255, 255, 255, 0.58);
+  --kt-system-bg: rgba(255, 255, 255, 0.1);
+  --kt-system-ink: #d5dae1;
+  --kt-accent: #fee500;
+  --kt-accent-ink: #2a2400;
+  --kt-chip-bg: #2f343c;
+  --kt-avatar-bg: rgba(255, 255, 255, 0.08);
+}
+
+#tab-room[data-chat-theme="cream"] {
+  --kt-bg: #f5efe6;
+  --kt-head: #ece2d2;
+  --kt-panel: #fffdf8;
+  --kt-ink: #2a241c;
+  --kt-ink-soft: #4f4538;
+  --kt-muted: #7a6c5b;
+  --kt-line: rgba(90, 66, 30, 0.15);
+  --kt-me: #ffe482;
+  --kt-me-ink: #4a3d06;
+  --kt-ai: #ffffff;
+  --kt-ai-ink: #2a241c;
+  --kt-time: rgba(90, 66, 30, 0.52);
+  --kt-system-bg: rgba(255, 255, 255, 0.7);
+  --kt-system-ink: #4f4538;
+  --kt-accent: #f7d96b;
+  --kt-accent-ink: #4a3d06;
+  --kt-chip-bg: #ffffff;
+  --kt-avatar-bg: rgba(255, 255, 255, 0.92);
+}
+
+#tab-room[data-chat-theme="mint"] {
+  --kt-bg: #d8ece8;
+  --kt-head: #c5e0db;
+  --kt-panel: #ffffff;
+  --kt-ink: #14332e;
+  --kt-ink-soft: #2f534c;
+  --kt-muted: #4d7269;
+  --kt-line: rgba(10, 70, 60, 0.14);
+  --kt-me: #ffe45c;
+  --kt-me-ink: #3f3606;
+  --kt-ai: #ffffff;
+  --kt-ai-ink: #14332e;
+  --kt-time: rgba(10, 70, 60, 0.55);
+  --kt-system-bg: rgba(255, 255, 255, 0.68);
+  --kt-system-ink: #2f534c;
+  --kt-accent: #ffe45c;
+  --kt-accent-ink: #3f3606;
+  --kt-chip-bg: #ffffff;
+  --kt-avatar-bg: rgba(255, 255, 255, 0.9);
+}
+
+/* ── 글자체 4종 ── */
+#tab-room[data-chat-font="gothic"] {
+  --chat-font: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic",
+    "Noto Sans KR", "Noto Sans CJK KR", "Noto Sans", system-ui, sans-serif;
+}
+
+#tab-room[data-chat-font="gowun"] {
+  --chat-font: "Gowun Dodum", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Noto Sans KR", sans-serif;
+}
+
+#tab-room[data-chat-font="nanum"] {
+  --chat-font: "Nanum Myeongjo", "Noto Serif KR", "Apple SD Gothic Neo", serif;
+}
+
+#tab-room[data-chat-font="jua"] {
+  --chat-font: "Jua", "Gowun Dodum", "Pretendard", -apple-system, "Noto Sans KR", sans-serif;
+}
+
+/* 공통 글자체 적용 */
+.cr-bubble,
+.cr-name,
+.cr-time,
+.cr-system-pill,
+.cr-mission,
+#chat-input,
+.cr-target-indicator,
+#chat-target-members .target-chip,
+#chat-target-all {
+  font-family: var(--chat-font);
+}
+
+/* ── 단톡방 목록(홈)이 테마를 따라간다 ── */
+#tab-room .chat-home {
+  background: var(--kt-bg);
+  padding: 12px calc(12px + var(--safe-right)) calc(24px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+}
+
+#tab-room .chat-home-inner {
+  max-width: 620px;
+}
+
+.ct-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 2px 10px;
+}
+
+.ct-list-head h2 {
+  margin: 0;
+  color: var(--kt-ink);
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+
+.ct-list-head p {
+  margin: 0;
+  color: var(--kt-muted);
+  font-size: 11.5px;
+  text-align: right;
+}
+
+#tab-room .chat-create {
+  background: var(--kt-panel);
+  border: 1px solid var(--kt-line);
+  border-radius: 16px;
+  color: var(--kt-ink);
+  padding: 12px 12px 10px;
+}
+
+#tab-room .chat-create:focus-within {
+  border-color: var(--kt-line);
+  box-shadow: 0 0 0 4px rgba(254, 229, 0, 0.25);
+}
+
+#tab-room .field-label {
+  color: var(--kt-muted);
+}
+
+#tab-room .hint {
+  color: var(--kt-muted);
+}
+
+#tab-room .field-count {
+  color: var(--kt-muted);
+}
+
+#tab-room .chat-mission-input,
+#tab-room .chat-quick-send-row textarea {
+  color: var(--kt-ink);
+}
+
+#tab-room .chat-mission-input::placeholder,
+#tab-room .chat-quick-send-row textarea::placeholder,
+#tab-room .chat-title-input::placeholder {
+  color: var(--kt-muted);
+  opacity: 0.75;
+}
+
+#tab-room .chat-advanced {
+  background: color-mix(in srgb, var(--kt-bg) 22%, var(--kt-panel));
+  border-color: var(--kt-line);
+}
+
+#tab-room .chat-role-row {
+  background: color-mix(in srgb, var(--kt-bg) 16%, var(--kt-panel));
+  border-color: var(--kt-line);
+}
+
+#tab-room .chat-role-who {
+  color: var(--kt-ink-soft);
+}
+
+#tab-room .chat-role-input,
+#tab-room .chat-title-input {
+  background: var(--kt-panel);
+  border-color: var(--kt-line);
+  color: var(--kt-ink);
+}
+
+#tab-room .agent-chip {
+  background: var(--kt-panel);
+  border-color: var(--kt-line);
+  color: var(--kt-ink-soft);
+}
+
+#tab-room .agent-chip.is-on {
+  background: var(--kt-accent);
+  border-color: var(--kt-accent);
+  color: var(--kt-accent-ink);
+}
+
+#tab-room .agent-chip.is-on .agent-chip-check {
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--kt-accent-ink);
+}
+
+#tab-room .chat-quick-send-row {
+  border-top-color: var(--kt-line);
+}
+
+#tab-room .target-chip {
+  background: var(--kt-chip-bg);
+  border-color: var(--kt-line);
+  color: var(--kt-ink-soft);
+}
+
+#tab-room .target-chip.is-active {
+  background: var(--kt-accent);
+  border-color: var(--kt-accent);
+  color: var(--kt-accent-ink);
+}
+
+#tab-room .chat-history .board-head h3 {
+  color: var(--kt-ink);
+}
+
+#tab-room .board-sync {
+  color: var(--kt-muted);
+}
+
+#tab-room .chat-history-list {
+  display: block;
+}
+
+#tab-room .history-empty {
+  color: var(--kt-muted);
+}
+
+/* 카톡 채팅 탭처럼 — 원형 그룹 아이콘 · 제목 · 인원 · 마지막 메시지 · 시간 */
+.ct-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 6px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--kt-ink);
+}
+
+.ct-item:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.ct-ava {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  place-items: center;
+  gap: 0;
+  border-radius: 17px;
+  background: var(--kt-panel);
+  border: 1px solid var(--kt-line);
+  font-size: 14px;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.ct-ava--one {
+  grid-template-columns: 1fr;
+  font-size: 22px;
+}
+
+.ct-ava--two {
+  grid-template-columns: repeat(2, 1fr);
+  font-size: 17px;
+}
+
+.ct-ava span {
+  display: block;
+}
+
+.ct-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ct-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ct-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--kt-ink);
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-count {
+  flex: 0 0 auto;
+  color: var(--kt-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ct-time {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--kt-muted);
+  font-size: 10.5px;
+}
+
+.ct-bottom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ct-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--kt-ink-soft);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-pending {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff5a5a;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+
+.ct-status {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--kt-line);
+  color: var(--kt-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* ══════════════════ 2B. 대화 화면 ══════════════════ */
+
+.chat-room {
+  position: relative;
+  background: var(--kt-bg);
+  color: var(--kt-ink);
+}
+
+/* ── 슬림 헤더 1줄 ── */
+.cr-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: calc(48px + var(--safe-top));
+  padding: calc(4px + var(--safe-top)) calc(8px + var(--safe-right)) 4px
+    calc(4px + var(--safe-left));
+  background: var(--kt-head);
+  border-bottom: 1px solid var(--kt-line);
+}
+
+.cr-back {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--kt-ink);
+  font-size: 19px;
+  line-height: 1;
+}
+
+.cr-back:hover {
+  background: rgba(127, 127, 127, 0.16);
+}
+
+.cr-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 2px;
+}
+
+.cr-head-text h2 {
+  margin: 0;
+  color: var(--kt-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-head-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--kt-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cr-status.is-closing {
+  color: #a06a00;
+}
+
+#tab-room[data-chat-theme="dark"] .cr-status.is-closing {
+  color: #f0c65a;
+}
+
+.cr-status.is-closed {
+  color: var(--kt-muted);
+}
+
+.cr-icon-btn {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--kt-ink);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.cr-icon-btn:hover,
+.cr-icon-btn[aria-expanded="true"] {
+  background: rgba(127, 127, 127, 0.18);
+}
+
+.cr-aa {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.cr-menu-glyph {
+  font-size: 17px;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+/* 미션이 있는 방 — 헤더 아래 아주 얇은 1줄 배너 */
+.cr-mission {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 5px calc(12px + var(--safe-right)) 5px calc(12px + var(--safe-left));
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--kt-ink-soft);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--kt-line);
+}
+
+#tab-room[data-chat-theme="dark"] .cr-mission {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* ── 대화 영역 ── */
+.cr-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px calc(10px + var(--safe-right)) 12px calc(10px + var(--safe-left));
+  scrollbar-width: thin;
+}
+
+.cr-messages .empty-state {
+  margin: auto;
+  color: var(--kt-muted);
+  text-align: center;
+}
+
+.cr-messages .empty-state .emoji {
+  font-size: 30px;
+}
+
+.cr-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cr-row--me {
+  justify-content: flex-end;
+}
+
+.cr-row--cont {
+  margin-top: -3px;
+}
+
+.cr-avatar {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--kt-avatar-bg);
+  box-shadow: 0 0 0 1px var(--kt-line);
+  font-size: 17px;
+  line-height: 1;
+  user-select: none;
+}
+
+.cr-row--cont .cr-avatar {
+  visibility: hidden;
+}
+
+.cr-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: min(78%, 560px);
+}
+
+.cr-row--me .cr-stack {
+  align-items: flex-end;
+}
+
+.cr-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 1px 1px;
+  color: var(--kt-ink-soft);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  max-width: 100%;
+}
+
+.cr-row--cont .cr-name {
+  display: none;
+}
+
+.cr-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-role {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--kt-muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+.cr-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cr-row--me .cr-line {
+  flex-direction: row;
+}
+
+.cr-bubble {
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 4px 15px 15px 15px;
+  background: var(--kt-ai);
+  color: var(--kt-ai-ink);
+  font-size: var(--chat-size);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+
+.cr-bubble--me {
+  border-radius: 15px 4px 15px 15px;
+  background: var(--kt-me);
+  color: var(--kt-me-ink);
+}
+
+.cr-bubble--final {
+  box-shadow: inset 0 0 0 1.5px var(--kt-accent);
+}
+
+.cr-bubble--pending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kt-muted);
+  font-size: 12.5px;
+}
+
+.cr-bubble--stopped {
+  background: transparent;
+  border: 1px dashed var(--kt-line);
+  color: var(--kt-muted);
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.cr-time {
+  flex: 0 0 auto;
+  color: var(--kt-time);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding-bottom: 1px;
+}
+
+.cr-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--kt-accent);
+  color: var(--kt-accent-ink);
+  font-size: 9.5px;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+.cr-system {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0;
+}
+
+.cr-system-pill {
+  max-width: 92%;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--kt-system-bg);
+  color: var(--kt-system-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  backdrop-filter: blur(2px);
+}
+
+.cr-messages .typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 4px 15px 15px 15px;
+  background: var(--kt-ai);
+  color: var(--kt-muted);
+  font-size: 12px;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+
+.cr-messages .typing .dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.cr-messages .typing .dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: crBlink 1.1s infinite ease-in-out;
+}
+
+.cr-messages .typing .dots span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.cr-messages .typing .dots span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes crBlink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* ── 슬림 입력창 ── */
+.cr-composer {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 6px calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom))
+    calc(8px + var(--safe-left));
+  background: var(--kt-head);
+  border-top: 1px solid var(--kt-line);
+}
+
+#chat-targets.cr-targetbar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  margin: 0 0 6px;
+  padding: 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#chat-targets.cr-targetbar::-webkit-scrollbar {
+  display: none;
+}
+
+#chat-targets.cr-targetbar .target-chip {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: 11.5px;
+}
+
+.cr-target-indicator {
+  margin: 0 2px 5px;
+  color: var(--kt-muted);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cr-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cr-at {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--kt-panel);
+  color: var(--kt-ink-soft);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 1px var(--kt-line);
+}
+
+.cr-at.is-on {
+  background: var(--kt-accent);
+  color: var(--kt-accent-ink);
+  box-shadow: none;
+}
+
+.cr-form textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 108px;
+  padding: 7px 12px;
+  border: 1px solid var(--kt-line);
+  border-radius: 17px;
+  background: var(--kt-panel);
+  color: var(--kt-ink);
+  font-size: max(13px, calc(var(--chat-size) - 1px));
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+  overflow-y: auto;
+}
+
+.cr-form textarea::placeholder {
+  color: var(--kt-muted);
+  opacity: 0.85;
+}
+
+.cr-form textarea:disabled {
+  opacity: 0.6;
+}
+
+.cr-send {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--kt-accent);
+  color: var(--kt-accent-ink);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.cr-send:disabled {
+  opacity: 0.5;
+}
+
+.cr-composer .status-bar {
+  margin-top: 5px;
+}
+
+/* ── 시트(메뉴·미션·화면 설정) ── */
+.cr-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.38);
+}
+
+.cr-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  max-height: 82%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 14px calc(14px + var(--safe-bottom));
+  background: var(--kt-panel);
+  color: var(--kt-ink);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.22);
+  animation: crSheetUp 0.16s ease-out;
+}
+
+.cr-menu-glyph,
+.cr-aa {
+  pointer-events: none;
+}
+
+@keyframes crSheetUp {
+  from {
+    transform: translateY(14px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.cr-sheet-grab {
+  width: 38px;
+  height: 4px;
+  margin: 2px auto 6px;
+  border-radius: 999px;
+  background: var(--kt-line);
+}
+
+.cr-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cr-sheet-head h3 {
+  margin: 0;
+  color: var(--kt-ink);
+  font-size: 15px;
+}
+
+.cr-sheet-close {
+  padding: 4px 10px;
+  border: 1px solid var(--kt-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--kt-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cr-sheet-body {
+  display: block;
+}
+
+.cr-sheet-label {
+  margin: 12px 2px 7px;
+  color: var(--kt-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.cr-sheet-label:first-child {
+  margin-top: 2px;
+}
+
+.cr-sheet-foot {
+  margin: 10px 2px 0;
+  color: var(--kt-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.cr-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cr-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 10px;
+  border-radius: 12px;
+  color: var(--kt-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.cr-menu-item:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.cr-menu-item:disabled {
+  opacity: 0.42;
+}
+
+.cr-menu-item--stop {
+  color: #c0442a;
+}
+
+.cr-menu-members {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--kt-line);
+}
+
+.cr-menu-members .chat-room-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+#tab-room .chat-member-badge {
+  background: color-mix(in srgb, var(--kt-bg) 18%, var(--kt-panel));
+  border-color: var(--kt-line);
+  color: var(--kt-ink-soft);
+}
+
+#tab-room .chat-member-role {
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--kt-muted);
+}
+
+/* 미션·역할 시트 안의 입력 */
+.cr-sheet .chat-title-input,
+.cr-sheet .chat-mission-input,
+.cr-sheet .chat-role-input {
+  background: color-mix(in srgb, var(--kt-bg) 10%, var(--kt-panel));
+  border-color: var(--kt-line);
+  color: var(--kt-ink);
+}
+
+.cr-sheet .field-label {
+  color: var(--kt-muted);
+}
+
+.cr-sheet .hint {
+  color: var(--kt-muted);
+}
+
+.cr-sheet .chat-role-row {
+  background: color-mix(in srgb, var(--kt-bg) 10%, var(--kt-panel));
+  border-color: var(--kt-line);
+}
+
+.cr-sheet .chat-role-who {
+  color: var(--kt-ink-soft);
+}
+
+/* 테마 고르기 */
+.cr-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.cr-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 5px;
+  border: 1.5px solid var(--kt-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--kt-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.cr-theme.is-active {
+  border-color: var(--kt-accent);
+  color: var(--kt-ink);
+  box-shadow: 0 0 0 2px var(--kt-accent);
+}
+
+.cr-swatch {
+  position: relative;
+  display: block;
+  height: 36px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.cr-swatch .sw-me,
+.cr-swatch .sw-ai {
+  position: absolute;
+  bottom: 6px;
+  display: block;
+  border-radius: 6px;
+}
+
+.cr-swatch .sw-me {
+  right: 5px;
+  width: 24px;
+  height: 12px;
+}
+
+.cr-swatch .sw-ai {
+  left: 5px;
+  width: 20px;
+  height: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.cr-swatch--sky {
+  background: #bacee0;
+}
+
+.cr-swatch--sky .sw-me {
+  background: #fee500;
+}
+
+.cr-swatch--dark {
+  background: #1a1c20;
+}
+
+.cr-swatch--dark .sw-me {
+  background: #4b525c;
+}
+
+.cr-swatch--dark .sw-ai {
+  background: #2a2f36;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.cr-swatch--cream {
+  background: #f5efe6;
+}
+
+.cr-swatch--cream .sw-me {
+  background: #ffe482;
+}
+
+.cr-swatch--mint {
+  background: #d8ece8;
+}
+
+.cr-swatch--mint .sw-me {
+  background: #ffe45c;
+}
+
+.cr-theme-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 글자체 고르기 */
+.cr-font-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.cr-font {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1.5px solid var(--kt-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--kt-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.cr-font.is-active {
+  border-color: var(--kt-accent);
+  box-shadow: 0 0 0 2px var(--kt-accent);
+  color: var(--kt-ink);
+}
+
+.cr-font-sample {
+  min-width: 0;
+  color: var(--kt-ink);
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-font-name {
+  flex: 0 0 auto;
+  font-size: 10px;
+}
+
+.cr-font-sample--gothic {
+  font-family: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+
+.cr-font-sample--gowun {
+  font-family: "Gowun Dodum", "Noto Sans KR", sans-serif;
+}
+
+.cr-font-sample--nanum {
+  font-family: "Nanum Myeongjo", "Noto Serif KR", serif;
+}
+
+.cr-font-sample--jua {
+  font-family: "Jua", "Gowun Dodum", sans-serif;
+}
+
+/* 글자 크기 */
+.cr-size-value {
+  margin-left: 4px;
+  color: var(--kt-ink);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.cr-size-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cr-size-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--kt-line);
+  background: transparent;
+  color: var(--kt-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cr-size-btn:disabled {
+  opacity: 0.35;
+}
+
+.cr-size-steps {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cr-size-step {
+  padding: 7px 0;
+  border: 1.5px solid var(--kt-line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--kt-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cr-size-step.is-active {
+  border-color: var(--kt-accent);
+  box-shadow: 0 0 0 2px var(--kt-accent);
+  background: var(--kt-accent);
+  color: var(--kt-accent-ink);
+}
+
+/* ── 모바일에서는 대화 화면이 화면 전체를 쓴다 (카톡처럼) ── */
+@media (max-width: 860px) {
+  .dashboard.is-chat-focus .topbar,
+  .dashboard.is-chat-focus .tabs {
+    display: none;
+  }
+
+  .panel-room {
+    padding: 0;
+  }
+}
+
+@media (min-width: 720px) {
+  .cr-messages {
+    padding: 14px 20px 16px;
+  }
+
+  .cr-head {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .cr-composer {
+    padding: 8px 16px 10px;
+  }
+
+  /* 데스크톱에서는 시트를 가운데 520px 로 (transform 은 등장 애니메이션과 충돌해 margin 사용) */
+  .cr-sheet {
+    left: 50%;
+    right: auto;
+    width: 520px;
+    margin-left: -260px;
+  }
+}
+
+/* 넓은 화면에서는 대화 폭을 카톡 PC 처럼 묶어 준다 */
+@media (min-width: 900px) {
+  .cr-head,
+  .cr-mission,
+  .cr-messages,
+  .cr-composer {
+    width: 100%;
+    max-width: 840px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .cr-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cr-font-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

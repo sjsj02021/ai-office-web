@@ -15,6 +15,12 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3" />
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=3" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&family=Nanum+Myeongjo:wght@400;700&display=swap"
+    />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -164,24 +170,23 @@
             </div>
           </section>
 
-          <!-- 2. 💬 AI 단톡방 (자유 단톡방) -->
+          <!-- 2. 💬 AI 단톡방 (카톡방 스타일 · 테마·글자체·크기) -->
           <section
             id="tab-room"
             class="tab-panel panel-room"
             role="tabpanel"
             aria-labelledby="tab-btn-room"
+            data-chat-theme="sky"
+            data-chat-font="gothic"
             hidden
           >
-            <!-- 2A. 새 단톡방(바로 선톡) + 지난 단톡방 -->
+            <!-- 2A. 단톡방 목록(홈) + 바로 선톡 -->
             <div id="chat-home" class="chat-home">
               <div class="chat-home-inner">
-                <div class="panel-head chat-intro">
-                  <h2>💬 AI 단톡방</h2>
-                  <p>
-                    미션 없이도 바로 말을 걸 수 있어요. 아래에 하고 싶은 말을 적어 보내면 새 단톡방이
-                    열리고, 고른 멤버가 각자 역할로 답해요.
-                  </p>
-                </div>
+                <header class="ct-list-head">
+                  <h2>💬 단톡방</h2>
+                  <p>미션 없이도 바로 말을 걸 수 있어요</p>
+                </header>
 
                 <form id="chat-quick-form" class="chat-create chat-quick" novalidate>
                   <div class="chat-quick-head">
@@ -291,33 +296,115 @@
               </div>
             </div>
 
-            <!-- 2B. 단톡방 대화 화면 -->
+            <!-- 2B. 단톡방 대화 화면 (카톡 말풍선) -->
             <div id="chat-room" class="chat-room" hidden>
-              <header class="chat-room-head">
-                <div class="chat-room-top">
-                  <button type="button" class="ghost-btn chat-back-btn" id="chat-back-btn">← 목록</button>
-                  <div class="chat-room-titles">
-                    <h2 id="chat-room-title">단톡방</h2>
-                    <p id="chat-room-mission"></p>
-                  </div>
-                  <span class="chat-status-pill" id="chat-room-status-pill">대화 중</span>
+              <header class="cr-head">
+                <button type="button" class="cr-back" id="chat-back-btn" aria-label="목록으로">
+                  <span aria-hidden="true">←</span>
+                </button>
+                <div class="cr-head-text">
+                  <h2 id="chat-room-title">단톡방</h2>
+                  <p class="cr-head-sub">
+                    <span id="chat-room-count">0명</span>
+                    <span class="cr-head-dot" aria-hidden="true">·</span>
+                    <span id="chat-room-status-pill" class="cr-status">대화 중</span>
+                  </p>
                 </div>
-                <div class="chat-room-members" id="chat-room-members"></div>
-                <div class="chat-room-actions">
-                  <button type="button" class="ghost-btn" id="chat-new-btn">＋ 새 단톡방</button>
-                  <button type="button" class="ghost-btn" id="chat-settings-btn" aria-expanded="false" aria-controls="chat-settings">
+                <button
+                  type="button"
+                  class="cr-icon-btn"
+                  id="chat-style-btn"
+                  aria-label="화면 설정 · 테마와 글자"
+                  aria-expanded="false"
+                  aria-controls="chat-style-sheet"
+                >
+                  <span class="cr-aa" aria-hidden="true">Aa</span>
+                </button>
+                <button
+                  type="button"
+                  class="cr-icon-btn"
+                  id="chat-menu-btn"
+                  aria-label="단톡방 메뉴"
+                  aria-expanded="false"
+                  aria-controls="chat-menu-sheet"
+                >
+                  <span class="cr-menu-glyph" aria-hidden="true">☰</span>
+                </button>
+              </header>
+
+              <p id="chat-room-mission" class="cr-mission" hidden></p>
+
+              <div id="chat-messages" class="cr-messages" aria-live="polite"></div>
+
+              <div class="cr-composer">
+                <div class="chat-targets cr-targetbar" id="chat-targets" role="group" aria-label="호출 대상" hidden>
+                  <button type="button" class="target-chip is-active" id="chat-target-all" data-chat-target="all" aria-checked="true">
+                    참여자 전원
+                  </button>
+                  <span id="chat-target-members" class="chat-target-members"></span>
+                </div>
+                <div class="cr-target-indicator" id="chat-target-indicator" hidden></div>
+                <form id="chat-form" class="cr-form" novalidate>
+                  <button
+                    type="button"
+                    class="cr-at"
+                    id="chat-at-btn"
+                    aria-expanded="false"
+                    aria-controls="chat-targets"
+                    aria-label="대상 선택"
+                  >
+                    <span aria-hidden="true">@</span>
+                  </button>
+                  <label class="sr-only" for="chat-input">메시지</label>
+                  <textarea
+                    id="chat-input"
+                    rows="1"
+                    maxlength="2000"
+                    placeholder="메시지를 입력하세요"
+                  ></textarea>
+                  <button type="submit" class="cr-send" id="chat-send" aria-label="보내기">
+                    <span aria-hidden="true">↑</span>
+                  </button>
+                </form>
+                <div id="chat-status" class="status-bar" role="status" hidden></div>
+              </div>
+
+              <!-- 시트 공용 가림막 -->
+              <div class="cr-scrim" id="chat-scrim" hidden></div>
+
+              <!-- ≡ 메뉴 시트 -->
+              <section class="cr-sheet" id="chat-menu-sheet" role="dialog" aria-modal="true" aria-label="단톡방 메뉴" hidden>
+                <div class="cr-sheet-grab" aria-hidden="true"></div>
+                <div class="cr-sheet-head">
+                  <h3>메뉴</h3>
+                  <button type="button" class="cr-sheet-close" id="chat-menu-close" aria-label="닫기">닫기</button>
+                </div>
+                <div class="cr-menu-list">
+                  <button type="button" class="cr-menu-item" id="chat-new-btn">＋ 새 단톡방</button>
+                  <button type="button" class="cr-menu-item" id="chat-settings-btn" aria-expanded="false">
                     ⚙️ 미션·역할
                   </button>
-                  <button type="button" class="ghost-btn" id="chat-round-btn">🔄 한 라운드 더</button>
-                  <button type="button" class="ghost-btn" id="chat-finish-btn">🏁 정리하고 끝내기</button>
-                  <button type="button" class="ghost-btn stop-btn" id="chat-stop-btn" hidden>⏹ 대기 중지</button>
+                  <button type="button" class="cr-menu-item" id="chat-round-btn">🔄 한 라운드 더</button>
+                  <button type="button" class="cr-menu-item" id="chat-finish-btn">🏁 정리하고 끝내기</button>
+                  <button type="button" class="cr-menu-item cr-menu-item--stop" id="chat-stop-btn" hidden>
+                    ⏹ 대기 중지
+                  </button>
                 </div>
+                <div class="cr-menu-members">
+                  <p class="cr-sheet-label">참여 멤버 · 역할</p>
+                  <div class="chat-room-members" id="chat-room-members"></div>
+                </div>
+              </section>
 
-                <div id="chat-settings" class="chat-settings" hidden>
-                  <div class="field-row">
-                    <label class="field-label" for="chat-settings-title">방 제목</label>
-                    <button type="button" class="ghost-btn chat-settings-close" id="chat-settings-cancel">닫기</button>
-                  </div>
+              <!-- ⚙️ 미션·역할 시트 -->
+              <section class="cr-sheet" id="chat-settings" role="dialog" aria-modal="true" aria-label="미션·역할" hidden>
+                <div class="cr-sheet-grab" aria-hidden="true"></div>
+                <div class="cr-sheet-head">
+                  <h3>미션·역할</h3>
+                  <button type="button" class="cr-sheet-close" id="chat-settings-cancel" aria-label="닫기">닫기</button>
+                </div>
+                <div class="cr-sheet-body">
+                  <label class="field-label" for="chat-settings-title">방 제목</label>
                   <input
                     id="chat-settings-title"
                     class="chat-title-input"
@@ -344,34 +431,76 @@
                   </div>
                   <div id="chat-settings-status" class="status-bar" role="status" hidden></div>
                 </div>
-              </header>
+              </section>
 
-              <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
-
-              <div class="chat-composer">
-                <div class="chat-targets" id="chat-targets" role="group" aria-label="호출 대상">
-                  <button type="button" class="target-chip is-active" id="chat-target-all" data-chat-target="all" aria-checked="true">
-                    참여자 전원
-                  </button>
-                  <span id="chat-target-members" class="chat-target-members"></span>
+              <!-- 🎨 화면 설정 시트 (테마 · 글자체 · 글자 크기) -->
+              <section class="cr-sheet" id="chat-style-sheet" role="dialog" aria-modal="true" aria-label="화면 설정" hidden>
+                <div class="cr-sheet-grab" aria-hidden="true"></div>
+                <div class="cr-sheet-head">
+                  <h3>화면 설정</h3>
+                  <button type="button" class="cr-sheet-close" id="chat-style-close" aria-label="닫기">닫기</button>
                 </div>
-                <form id="chat-form" class="room-form" novalidate>
-                  <label class="sr-only" for="chat-input">메시지</label>
-                  <textarea
-                    id="chat-input"
-                    rows="1"
-                    maxlength="2000"
-                    placeholder="모두에게 메시지…"
-                  ></textarea>
-                  <button type="submit" class="primary-btn send-btn" id="chat-send">보내기</button>
-                </form>
-                <p class="hint chat-hint" id="chat-hint">
-                  답변은 몇 초~몇 분 뒤에 도착해요 · 자동으로 새로워져요
-                </p>
-                <div id="chat-status" class="status-bar" role="status" hidden></div>
-              </div>
+                <div class="cr-sheet-body">
+                  <p class="cr-sheet-label">테마</p>
+                  <div class="cr-theme-grid" id="chat-theme-options" role="radiogroup" aria-label="테마">
+                    <button type="button" class="cr-theme is-active" data-chat-theme="sky" role="radio" aria-checked="true">
+                      <span class="cr-swatch cr-swatch--sky" aria-hidden="true"><span class="sw-me"></span><span class="sw-ai"></span></span>
+                      <span class="cr-theme-name">카톡 하늘</span>
+                    </button>
+                    <button type="button" class="cr-theme" data-chat-theme="dark" role="radio" aria-checked="false">
+                      <span class="cr-swatch cr-swatch--dark" aria-hidden="true"><span class="sw-me"></span><span class="sw-ai"></span></span>
+                      <span class="cr-theme-name">다크</span>
+                    </button>
+                    <button type="button" class="cr-theme" data-chat-theme="cream" role="radio" aria-checked="false">
+                      <span class="cr-swatch cr-swatch--cream" aria-hidden="true"><span class="sw-me"></span><span class="sw-ai"></span></span>
+                      <span class="cr-theme-name">따뜻한 크림</span>
+                    </button>
+                    <button type="button" class="cr-theme" data-chat-theme="mint" role="radio" aria-checked="false">
+                      <span class="cr-swatch cr-swatch--mint" aria-hidden="true"><span class="sw-me"></span><span class="sw-ai"></span></span>
+                      <span class="cr-theme-name">민트</span>
+                    </button>
+                  </div>
+
+                  <p class="cr-sheet-label">글자체</p>
+                  <div class="cr-font-list" id="chat-font-options" role="radiogroup" aria-label="글자체">
+                    <button type="button" class="cr-font is-active" data-chat-font="gothic" role="radio" aria-checked="true">
+                      <span class="cr-font-sample cr-font-sample--gothic">가나다 Aa</span>
+                      <span class="cr-font-name">기본 고딕</span>
+                    </button>
+                    <button type="button" class="cr-font" data-chat-font="gowun" role="radio" aria-checked="false">
+                      <span class="cr-font-sample cr-font-sample--gowun">가나다 Aa</span>
+                      <span class="cr-font-name">고운돋움</span>
+                    </button>
+                    <button type="button" class="cr-font" data-chat-font="nanum" role="radio" aria-checked="false">
+                      <span class="cr-font-sample cr-font-sample--nanum">가나다 Aa</span>
+                      <span class="cr-font-name">나눔명조</span>
+                    </button>
+                    <button type="button" class="cr-font" data-chat-font="jua" role="radio" aria-checked="false">
+                      <span class="cr-font-sample cr-font-sample--jua">가나다 Aa</span>
+                      <span class="cr-font-name">주아체</span>
+                    </button>
+                  </div>
+
+                  <p class="cr-sheet-label">
+                    글자 크기 <span class="cr-size-value" id="chat-size-value">15px</span>
+                  </p>
+                  <div class="cr-size-row">
+                    <button type="button" class="cr-size-btn" id="chat-size-down" aria-label="글자 작게">−</button>
+                    <div class="cr-size-steps" id="chat-size-steps" role="radiogroup" aria-label="글자 크기 단계">
+                      <button type="button" class="cr-size-step" data-chat-size="13" role="radio" aria-checked="false">13</button>
+                      <button type="button" class="cr-size-step is-active" data-chat-size="15" role="radio" aria-checked="true">15</button>
+                      <button type="button" class="cr-size-step" data-chat-size="16" role="radio" aria-checked="false">16</button>
+                      <button type="button" class="cr-size-step" data-chat-size="18" role="radio" aria-checked="false">18</button>
+                      <button type="button" class="cr-size-step" data-chat-size="20" role="radio" aria-checked="false">20</button>
+                    </div>
+                    <button type="button" class="cr-size-btn" id="chat-size-up" aria-label="글자 크게">＋</button>
+                  </div>
+                  <p class="cr-sheet-foot">테마·글자체·크기는 이 기기에 저장돼 새로고침해도 그대로예요.</p>
+                </div>
+              </section>
             </div>
           </section>
+
           <!-- 3. 🤝 분담 미션 -->
           <section
             id="tab-mission"

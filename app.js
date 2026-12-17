@@ -16,6 +16,7 @@
   var KEY_CHAT_ROOM = "aiOffice.chatRoom.v1";
   var KEY_CHAT_MEMBERS = "aiOffice.chatMembers.v1";
   var KEY_CHAT_ROLES = "aiOffice.chatRoles.v1";
+  var KEY_CHAT_STYLE = "aiOffice.chatStyle.v1";
 
   var ORDER_POLL_MS = 25000; // 비서실 지시: 25초 폴링
   var CHAT_POLL_MS = 4000; // 단톡방: 4초마다 새 답변 확인
@@ -113,7 +114,10 @@
       advanced: false,
       settingsOpen: false,
       settingsRoles: {},
-      forceScroll: false
+      forceScroll: false,
+      atOpen: false,
+      sheet: null,
+      style: { theme: "sky", font: "gothic", size: 15 }
     },
     missionMode: "split",
     missionAgents: {
@@ -160,6 +164,18 @@
     var value = new Date(iso);
     if (isNaN(value.getTime())) return "";
     return pad(value.getHours()) + ":" + pad(value.getMinutes());
+  }
+
+  // 카톡 시간 표기 — "오후 3:21"
+  function chatTime(iso) {
+    if (!iso) return "";
+    var value = new Date(iso);
+    if (isNaN(value.getTime())) return "";
+    var hours = value.getHours();
+    var suffix = hours < 12 ? "오전" : "오후";
+    var hour12 = hours % 12;
+    if (hour12 === 0) hour12 = 12;
+    return suffix + " " + hour12 + ":" + pad(value.getMinutes());
   }
 
   function toast(message) {
@@ -490,6 +506,8 @@
     els.dashboardEl.hidden = false;
     renderUser();
     restoreChatPrefs();
+    restoreChatStyle();
+    applyChatStyle();
     renderChatCreate();
     setChatAdvanced(false);
     setChatSettings(false);
@@ -549,7 +567,11 @@
     els.panelRoom.hidden = state.tab !== "room";
     els.panelMission.hidden = state.tab !== "mission";
     if (state.tab === "room") enterChatTab();
-    else leaveChatTab();
+    else {
+      if (els.dashboardEl) els.dashboardEl.classList.remove("is-chat-focus");
+      closeChatSheet();
+      leaveChatTab();
+    }
     if (state.tab === "mission") {
       loadMissions();
       startMissionSync();
@@ -803,6 +825,132 @@
 
   function chatStatusInfo(status) {
     return CHAT_STATUS_COPY[status] || CHAT_STATUS_COPY.active;
+  }
+
+  /* ── 화면 설정: 테마 · 글자체 · 글자 크기 ── */
+
+  var CHAT_THEMES = [
+    { key: "sky", label: "카톡 하늘" },
+    { key: "dark", label: "다크" },
+    { key: "cream", label: "따뜻한 크림" },
+    { key: "mint", label: "민트" }
+  ];
+
+  var CHAT_FONTS = [
+    { key: "gothic", label: "기본 고딕" },
+    { key: "gowun", label: "고운돋움" },
+    { key: "nanum", label: "나눔명조" },
+    { key: "jua", label: "주아체" }
+  ];
+
+  var CHAT_SIZES = [13, 15, 16, 18, 20];
+
+  function chatStyleKey(list, key) {
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].key === key) return key;
+    }
+    return null;
+  }
+
+  function chatSizeKey(size) {
+    var value = Number(size);
+    return CHAT_SIZES.indexOf(value) >= 0 ? value : null;
+  }
+
+  // localStorage — 새로고침·다시 열어도 그대로 (이 기기 한정)
+  function restoreChatStyle() {
+    var style = state.chat.style;
+    try {
+      var saved = JSON.parse(window.localStorage.getItem(KEY_CHAT_STYLE) || "null");
+      if (saved && typeof saved === "object") {
+        var theme = chatStyleKey(CHAT_THEMES, saved.theme);
+        var font = chatStyleKey(CHAT_FONTS, saved.font);
+        var size = chatSizeKey(saved.size);
+        if (theme) style.theme = theme;
+        if (font) style.font = font;
+        if (size) style.size = size;
+      }
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function persistChatStyle() {
+    try {
+      window.localStorage.setItem(KEY_CHAT_STYLE, JSON.stringify(state.chat.style));
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function applyChatStyle() {
+    var root = els.panelRoom;
+    if (!root) return;
+    var style = state.chat.style;
+    root.setAttribute("data-chat-theme", style.theme);
+    root.setAttribute("data-chat-font", style.font);
+    root.style.setProperty("--chat-size", style.size + "px");
+    renderChatStyleOptions();
+  }
+
+  function renderChatStyleOptions() {
+    var style = state.chat.style;
+    if (els.chatThemeOptions) {
+      Array.prototype.forEach.call(els.chatThemeOptions.querySelectorAll("[data-chat-theme]"), function (button) {
+        var on = button.dataset.chatTheme === style.theme;
+        button.classList.toggle("is-active", on);
+        button.setAttribute("aria-checked", on ? "true" : "false");
+      });
+    }
+    if (els.chatFontOptions) {
+      Array.prototype.forEach.call(els.chatFontOptions.querySelectorAll("[data-chat-font]"), function (button) {
+        var on = button.dataset.chatFont === style.font;
+        button.classList.toggle("is-active", on);
+        button.setAttribute("aria-checked", on ? "true" : "false");
+      });
+    }
+    if (els.chatSizeSteps) {
+      Array.prototype.forEach.call(els.chatSizeSteps.querySelectorAll("[data-chat-size]"), function (button) {
+        var on = Number(button.dataset.chatSize) === style.size;
+        button.classList.toggle("is-active", on);
+        button.setAttribute("aria-checked", on ? "true" : "false");
+      });
+    }
+    if (els.chatSizeValue) els.chatSizeValue.textContent = style.size + "px";
+    if (els.chatSizeDown) els.chatSizeDown.disabled = style.size === CHAT_SIZES[0];
+    if (els.chatSizeUp) els.chatSizeUp.disabled = style.size === CHAT_SIZES[CHAT_SIZES.length - 1];
+  }
+
+  function setChatTheme(key) {
+    var theme = chatStyleKey(CHAT_THEMES, key);
+    if (!theme) return;
+    state.chat.style.theme = theme;
+    persistChatStyle();
+    applyChatStyle();
+  }
+
+  function setChatFont(key) {
+    var font = chatStyleKey(CHAT_FONTS, key);
+    if (!font) return;
+    state.chat.style.font = font;
+    persistChatStyle();
+    applyChatStyle();
+  }
+
+  function setChatSize(size) {
+    var value = chatSizeKey(size);
+    if (!value) return;
+    state.chat.style.size = value;
+    persistChatStyle();
+    applyChatStyle();
+  }
+
+  function stepChatSize(direction) {
+    var index = CHAT_SIZES.indexOf(state.chat.style.size);
+    if (index < 0) index = 1;
+    var next = index + (direction > 0 ? 1 : -1);
+    if (next < 0 || next >= CHAT_SIZES.length) return;
+    setChatSize(CHAT_SIZES[next]);
   }
 
   /* ── 환경 설정 저장 ── */
@@ -1098,45 +1246,59 @@
       );
       return;
     }
+    var fragment = document.createDocumentFragment();
     state.chat.rooms.forEach(function (room) {
-      var item = create("button", "chat-history-item");
+      var agents = room.agents || [];
+      var item = create("button", "ct-item");
       item.type = "button";
       item.dataset.roomId = room.id;
-      var top = create("span", "chat-history-top");
-      top.appendChild(create("span", "chat-history-title", room.title || room.mission || "단톡방"));
-      var status = chatStatusInfo(room.status);
-      top.appendChild(create("span", "chat-history-status " + status.className, status.label));
-      item.appendChild(top);
 
-      var meta = create("span", "chat-history-members");
-      (room.agents || []).forEach(function (agent) {
-        var info = chatAgentInfo(agent.key);
-        meta.appendChild(create("span", "chat-history-emoji", agent.emoji || info.emoji));
-      });
-      meta.appendChild(
-        create(
-          "span",
-          "chat-history-meta",
-          (room.agents || []).length + "명 · " + ampmTime(room.updated_at || room.created_at)
-        )
+      // 원형 그룹 아이콘 — 참여 멤버 최대 4명 이모지를 2x2로
+      var ava = create(
+        "span",
+        "ct-ava" + (agents.length <= 1 ? " ct-ava--one" : agents.length === 2 ? " ct-ava--two" : "")
       );
-      item.appendChild(meta);
+      ava.setAttribute("aria-hidden", "true");
+      var shown = agents.slice(0, 4);
+      if (!shown.length) ava.appendChild(create("span", "", "💬"));
+      shown.forEach(function (agent) {
+        var info = chatAgentInfo(agent.key);
+        ava.appendChild(create("span", "", agent.emoji || info.emoji));
+      });
+      item.appendChild(ava);
 
+      var main = create("span", "ct-main");
+      var top = create("span", "ct-top");
+      top.appendChild(create("span", "ct-title", room.title || room.mission || "단톡방"));
+      top.appendChild(create("span", "ct-count", agents.length + ""));
+      var stamp = room.updated_at || room.created_at;
+      top.appendChild(create("span", "ct-time", stamp ? chatTime(stamp) : ""));
+      main.appendChild(top);
+
+      var bottom = create("span", "ct-bottom");
+      var preview = "…";
       var last = room.last_message;
       if (last) {
-        var previewText = String(last.text || "").replace(/\s+/g, " ").trim();
+        var text = String(last.text || "").replace(/\s+/g, " ").trim();
         var who = last.kind === "user" ? "나" : last.label || chatAgentInfo(last.agent).label || "";
-        if (last.status === "pending") previewText = "답변 대기 중…";
-        if (last.status === "stopped") previewText = "답변이 취소됐어요";
-        if (!previewText) previewText = "…";
-        if (previewText.length > 90) previewText = previewText.slice(0, 90) + "…";
-        item.appendChild(create("span", "chat-history-preview", (who ? who + ": " : "") + previewText));
+        if (last.status === "pending") text = "답변 대기 중…";
+        if (last.status === "stopped") text = "답변이 취소됐어요";
+        if (!text) text = "…";
+        if (text.length > 80) text = text.slice(0, 80) + "…";
+        preview = (who ? who + ": " : "") + text;
+      }
+      bottom.appendChild(create("span", "ct-preview", preview));
+      if (room.status && room.status !== "active") {
+        bottom.appendChild(create("span", "ct-status", chatStatusInfo(room.status).label));
       }
       if (Number(room.pending_count) > 0) {
-        item.appendChild(create("span", "chat-history-pending", "대기 " + room.pending_count + "건"));
+        bottom.appendChild(create("span", "ct-pending", String(room.pending_count)));
       }
-      list.appendChild(item);
+      main.appendChild(bottom);
+      item.appendChild(main);
+      fragment.appendChild(item);
     });
+    list.appendChild(fragment);
   }
 
   /* ── 2B. 단톡방 대화 화면 ── */
@@ -1153,7 +1315,14 @@
     state.chat.view = view === "room" ? "room" : "home";
     els.chatHome.hidden = state.chat.view !== "home";
     els.chatRoomEl.hidden = state.chat.view !== "room";
-    if (state.chat.view === "home") stopChatPoll();
+    // 카톡처럼 — 대화 화면에서는 앱 상단바·탭을 숨겨 390px 화면을 대화에 쓴다.
+    if (els.dashboardEl) {
+      els.dashboardEl.classList.toggle("is-chat-focus", state.chat.view === "room");
+    }
+    if (state.chat.view === "home") {
+      stopChatPoll();
+      closeChatSheet();
+    }
   }
 
   function enterChatTab() {
@@ -1192,9 +1361,9 @@
     state.chat.room = null;
     state.chat.signature = "";
     state.chat.targets = null;
-    state.chat.settingsOpen = false;
+    state.chat.atOpen = false;
     state.chat.forceScroll = true;
-    if (els.chatSettings) els.chatSettings.hidden = true;
+    closeChatSheet();
     persistChatPrefs();
     setChatView("room");
     renderChatRoom();
@@ -1206,9 +1375,9 @@
     state.chat.roomId = null;
     state.chat.room = null;
     state.chat.signature = "";
-    state.chat.settingsOpen = false;
     state.chat.quickTargets = null;
-    if (els.chatSettings) els.chatSettings.hidden = true;
+    state.chat.atOpen = false;
+    closeChatSheet();
     persistChatPrefs();
     setChatView("home");
     loadChatRooms({ silent: true });
@@ -1223,13 +1392,37 @@
     }
   }
 
-  function setChatSettings(open) {
-    state.chat.settingsOpen = Boolean(open);
-    if (els.chatSettings) els.chatSettings.hidden = !state.chat.settingsOpen;
+  /* ── 시트(≡ 메뉴 · ⚙️ 미션·역할 · 🎨 화면 설정) ── */
+
+  function openChatSheet(name) {
+    var next = name === "menu" || name === "settings" || name === "style" ? name : null;
+    state.chat.sheet = next;
+    state.chat.settingsOpen = next === "settings";
+    if (els.chatScrim) els.chatScrim.hidden = !next;
+    if (els.chatMenuSheet) els.chatMenuSheet.hidden = next !== "menu";
+    if (els.chatSettings) els.chatSettings.hidden = next !== "settings";
+    if (els.chatStyleSheet) els.chatStyleSheet.hidden = next !== "style";
+    if (els.chatMenuBtn) els.chatMenuBtn.setAttribute("aria-expanded", next === "menu" ? "true" : "false");
+    if (els.chatStyleBtn) els.chatStyleBtn.setAttribute("aria-expanded", next === "style" ? "true" : "false");
     if (els.chatSettingsBtn) {
-      els.chatSettingsBtn.setAttribute("aria-expanded", state.chat.settingsOpen ? "true" : "false");
+      els.chatSettingsBtn.setAttribute("aria-expanded", next === "settings" ? "true" : "false");
     }
-    if (state.chat.settingsOpen) fillChatSettings();
+    if (next === "settings") fillChatSettings();
+    if (next === "style") renderChatStyleOptions();
+    if (next && state.chat.room) renderChatHeader(state.chat.room);
+  }
+
+  function closeChatSheet() {
+    if (state.chat.sheet) openChatSheet(null);
+  }
+
+  function toggleChatSheet(name) {
+    openChatSheet(state.chat.sheet === name ? null : name);
+  }
+
+  function setChatSettings(open) {
+    if (open) openChatSheet("settings");
+    else if (state.chat.sheet === "settings") openChatSheet(null);
   }
 
   function fillChatSettings() {
@@ -1411,31 +1604,58 @@
     var closing = room.status === "closing";
     els.chatInput.disabled = closing;
     els.chatSend.disabled = closing || state.chat.busy;
-    if (closing) {
-      els.chatHint.textContent = "피클이 최종 정리를 쓰고 있어요 · 끝나면 정리 완료로 바뀌어요";
-      els.chatInput.placeholder = "최종 정리 중…";
-      return;
-    }
     var picked = chatTargetKeys(room);
-    if (!picked) {
-      els.chatHint.textContent = "참여자 전원에게 보내요 · 위 칩으로 특정 멤버만 부를 수 있어요";
-      els.chatInput.placeholder = "모두에게 메시지…";
+    var names = (picked || []).map(function (key) {
+      return "@" + chatShortName(chatAgentInfo(key).label);
+    });
+    if (closing) {
+      els.chatInput.placeholder = "최종 정리 중…";
+    } else if (!picked) {
+      els.chatInput.placeholder = "메시지를 입력하세요";
     } else {
-      var names = picked.map(function (key) {
-        return "@" + chatShortName(chatAgentInfo(key).label);
-      });
-      els.chatHint.textContent = names.join(" ") + "에게만 보내요 · '참여자 전원'을 누르면 전원에게 가요";
       els.chatInput.placeholder =
-        names.length === 1 ? names[0] + "에게 메시지…" : "선택한 멤버에게 메시지…";
+        names.length === 1 ? names[0] + "에게 메시지" : "선택한 멤버에게 메시지";
     }
+    if (els.chatAtBtn) {
+      els.chatAtBtn.classList.toggle("is-on", Boolean(picked) || state.chat.atOpen);
+    }
+    if (els.chatTargetIndicator) {
+      if (!picked) {
+        els.chatTargetIndicator.hidden = true;
+        els.chatTargetIndicator.textContent = "";
+      } else {
+        els.chatTargetIndicator.hidden = false;
+        els.chatTargetIndicator.textContent = names.join(" ") + "에게 보내기";
+      }
+    }
+  }
+
+  function toggleAtBar(open) {
+    var next = open === undefined ? !state.chat.atOpen : Boolean(open);
+    state.chat.atOpen = next;
+    if (els.chatTargets) els.chatTargets.hidden = !next;
+    if (els.chatAtBtn) els.chatAtBtn.setAttribute("aria-expanded", next ? "true" : "false");
+    if (next && state.chat.room) renderChatTargets(state.chat.room);
+    updateChatHint();
   }
 
   function renderChatHeader(room) {
     els.chatRoomTitle.textContent = room.title || room.mission || "단톡방";
-    els.chatRoomMission.textContent = room.mission || "미션 없이 자유롭게 대화 중 · ⚙️ 미션·역할에서 정할 수 있어요";
+    els.chatRoomCount.textContent = (room.agents || []).length + "명";
     var status = chatStatusInfo(room.status);
     els.chatRoomStatusPill.textContent = status.label;
-    els.chatRoomStatusPill.className = status.className;
+    els.chatRoomStatusPill.className = "cr-status is-" + (room.status || "active");
+
+    // 미션이 있으면 헤더 아래 아주 얇은 1줄 배너
+    if (room.mission) {
+      els.chatRoomMission.hidden = false;
+      els.chatRoomMission.textContent = "🎯 " + room.mission;
+      els.chatRoomMission.title = room.mission;
+    } else {
+      els.chatRoomMission.hidden = true;
+      els.chatRoomMission.textContent = "";
+      els.chatRoomMission.removeAttribute("title");
+    }
 
     var members = els.chatRoomMembers;
     members.textContent = "";
@@ -1461,45 +1681,52 @@
         : room.status === "closed"
           ? "🏁 정리 완료"
           : "🏁 정리하고 끝내기";
-    els.chatRoundBtn.textContent = "🔄 한 라운드 더" + (Number(room.round) > 1 ? " (라운드 " + room.round + ")" : "");
+    els.chatRoundBtn.textContent =
+      "🔄 한 라운드 더" + (Number(room.round) > 1 ? " (라운드 " + room.round + ")" : "");
     els.chatStopBtn.hidden = !(pending > 0 || room.status === "closing");
     els.chatStopBtn.disabled = state.chat.busy;
   }
 
-  function chatMessageNode(msg, room) {
+  function chatMessageNode(msg, room, prev) {
     if (msg.kind === "system") {
-      var systemRow = create("div", "chat-system-row");
-      systemRow.appendChild(create("span", "chat-system-pill", msg.text || ""));
+      var systemRow = create("div", "cr-system");
+      systemRow.appendChild(create("span", "cr-system-pill", msg.text || ""));
       return systemRow;
     }
     if (msg.kind === "user") {
-      var userRow = create("div", "msg msg--user");
-      var userBody = create("div", "msg-body");
-      var userMeta = create("div", "msg-name");
-      userMeta.appendChild(create("span", "", "나"));
-      if (Number(msg.round) > 1) userMeta.appendChild(create("span", "turn-badge", "라운드 " + msg.round));
-      if (msg.created_at) userMeta.appendChild(create("span", "msg-time", timeText(msg.created_at)));
-      userBody.appendChild(userMeta);
-      userBody.appendChild(create("div", "bubble bubble--user", msg.text || ""));
-      userRow.appendChild(userBody);
-      return userRow;
+      var meRow = create("div", "cr-row cr-row--me");
+      var meStack = create("div", "cr-stack");
+      var meLine = create("div", "cr-line");
+      if (msg.created_at) meLine.appendChild(create("span", "cr-time", chatTime(msg.created_at)));
+      meLine.appendChild(create("div", "cr-bubble cr-bubble--me", msg.text || ""));
+      meStack.appendChild(meLine);
+      meRow.appendChild(meStack);
+      return meRow;
     }
 
     var agentKey = msg.agent || "pickle";
     var info = chatAgentInfo(agentKey);
     var isFinal = msg.kind === "final";
-    var row = create("div", "msg msg--assistant");
-    var avatar = create("div", "avatar avatar--" + agentKey, msg.emoji || info.emoji);
-    avatar.setAttribute("aria-hidden", "true");
-    var body = create("div", "msg-body");
-    var meta = create("div", "msg-name");
-    meta.appendChild(create("span", "chat-msg-name", msg.label || info.label));
-    var role = msg.role || chatRoleFor(room, agentKey);
-    if (role) meta.appendChild(create("span", "chat-role-badge", role));
-    if (isFinal) meta.appendChild(create("span", "turn-badge chat-final-badge", "🏁 최종 정리"));
-    if (msg.created_at) meta.appendChild(create("span", "msg-time", timeText(msg.created_at)));
-    body.appendChild(meta);
+    // 같은 사람이 이어서 말하면 아바타·이름을 반복하지 않는다 (카톡 방식)
+    var cont =
+      Boolean(prev) &&
+      prev.kind !== "user" &&
+      prev.kind !== "system" &&
+      (prev.agent || "pickle") === agentKey;
 
+    var row = create("div", "cr-row cr-row--ai" + (cont ? " cr-row--cont" : ""));
+    var avatar = create("div", "cr-avatar", msg.emoji || info.emoji);
+    avatar.setAttribute("aria-hidden", "true");
+    var body = create("div", "cr-stack");
+
+    var name = create("div", "cr-name");
+    name.appendChild(create("span", "cr-name-text", msg.label || info.label));
+    var role = msg.role || chatRoleFor(room, agentKey);
+    if (isFinal) name.appendChild(create("span", "cr-role", "🏁 최종 정리"));
+    else if (role) name.appendChild(create("span", "cr-role", role));
+    body.appendChild(name);
+
+    var line = create("div", "cr-line");
     if (msg.status === "pending") {
       var typing = create("div", "typing");
       var dots = create("span", "dots");
@@ -1510,14 +1737,16 @@
       typing.appendChild(
         create("span", "", isFinal ? "최종 정리를 쓰고 있어요" : "내 역할로 답을 준비하고 있어요")
       );
-      body.appendChild(typing);
+      line.appendChild(typing);
     } else if (msg.status === "stopped") {
-      body.appendChild(create("div", "chat-stopped-bubble", "⏹ 답변을 기다리지 않고 취소했어요"));
+      line.appendChild(create("div", "cr-bubble cr-bubble--stopped", "⏹ 답변을 기다리지 않고 취소했어요"));
     } else {
-      body.appendChild(
-        create("div", isFinal ? "bubble bubble--final" : "bubble bubble--" + agentKey, msg.text || "(빈 답변)")
+      line.appendChild(
+        create("div", isFinal ? "cr-bubble cr-bubble--final" : "cr-bubble", msg.text || "(빈 답변)")
       );
+      if (msg.created_at) line.appendChild(create("span", "cr-time", chatTime(msg.created_at)));
     }
+    body.appendChild(line);
     row.appendChild(avatar);
     row.appendChild(body);
     return row;
@@ -1527,12 +1756,13 @@
     var room = state.chat.room;
     if (!room) {
       els.chatRoomTitle.textContent = "단톡방 불러오는 중…";
-      els.chatRoomMission.textContent = "";
+      els.chatRoomCount.textContent = "";
       els.chatRoomMembers.textContent = "";
       return;
     }
     renderChatHeader(room);
     renderChatTargets(room);
+    if (els.chatTargets) els.chatTargets.hidden = !state.chat.atOpen;
     updateChatHint();
 
     var box = els.chatMessages;
@@ -1547,8 +1777,12 @@
       return;
     }
     var fragment = document.createDocumentFragment();
+    var prev = null;
     messages.forEach(function (msg) {
-      if (msg && msg.id) fragment.appendChild(chatMessageNode(msg, room));
+      if (msg && msg.id) {
+        fragment.appendChild(chatMessageNode(msg, room, prev));
+        prev = msg;
+      }
     });
     box.appendChild(fragment);
     if (atBottom || state.chat.forceScroll) {
@@ -1622,6 +1856,7 @@
           state.chat.forceScroll = true;
         }
         setStatus(els.chatStatus, null);
+        closeChatSheet();
         if (successMessage) toast(successMessage);
         renderChatRoom();
         updateChatBadge();
@@ -2216,6 +2451,61 @@
     els.chatFinishBtn.addEventListener("click", finishChatRoom);
     els.chatStopBtn.addEventListener("click", stopChatRoom);
 
+    // ≡ メニュー · Aa 画面設定 시트
+    if (els.chatMenuBtn) {
+      els.chatMenuBtn.addEventListener("click", function () {
+        toggleChatSheet("menu");
+      });
+    }
+    if (els.chatStyleBtn) {
+      els.chatStyleBtn.addEventListener("click", function () {
+        toggleChatSheet("style");
+      });
+    }
+    if (els.chatMenuClose) els.chatMenuClose.addEventListener("click", closeChatSheet);
+    if (els.chatStyleClose) els.chatStyleClose.addEventListener("click", closeChatSheet);
+    if (els.chatScrim) els.chatScrim.addEventListener("click", closeChatSheet);
+    if (els.chatStyleSheet) {
+      els.chatStyleSheet.addEventListener("click", function (event) {
+        // #tab-room 자체도 data-chat-* 속성을 가지므로 시트 안 버튼만 정확히 집는다.
+        var theme = event.target.closest(".cr-theme[data-chat-theme]");
+        if (theme) {
+          setChatTheme(theme.dataset.chatTheme);
+          return;
+        }
+        var font = event.target.closest(".cr-font[data-chat-font]");
+        if (font) {
+          setChatFont(font.dataset.chatFont);
+          return;
+        }
+        var size = event.target.closest(".cr-size-step[data-chat-size]");
+        if (size) setChatSize(Number(size.dataset.chatSize));
+      });
+    }
+    if (els.chatSizeDown) {
+      els.chatSizeDown.addEventListener("click", function () {
+        stepChatSize(-1);
+      });
+    }
+    if (els.chatSizeUp) {
+      els.chatSizeUp.addEventListener("click", function () {
+        stepChatSize(1);
+      });
+    }
+
+    if (els.chatAtBtn) {
+      els.chatAtBtn.addEventListener("click", function () {
+        toggleAtBar();
+      });
+    }
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      if (state.tab !== "room" || state.chat.view !== "room") return;
+      if (state.chat.sheet) closeChatSheet();
+      else if (state.chat.atOpen) toggleAtBar(false);
+    });
+
     els.chatTargets.addEventListener("click", function (event) {
       var button = event.target.closest("[data-chat-target]");
       if (!button) return;
@@ -2227,6 +2517,14 @@
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         sendChatMessage(event);
+      }
+    });
+    // 입력창에 @ 를 치면 대상 칩 바가 열린다.
+    els.chatInput.addEventListener("input", function () {
+      var value = els.chatInput.value;
+      if (!state.chat.atOpen && value.charAt(0) === "@") {
+        els.chatInput.value = value.slice(1);
+        toggleAtBar(true);
       }
     });
 
@@ -2314,6 +2612,22 @@
     els.chatNewBtn = el("chat-new-btn");
     els.chatSettingsBtn = el("chat-settings-btn");
     els.chatSettings = el("chat-settings");
+    els.chatMenuBtn = el("chat-menu-btn");
+    els.chatMenuSheet = el("chat-menu-sheet");
+    els.chatMenuClose = el("chat-menu-close");
+    els.chatStyleBtn = el("chat-style-btn");
+    els.chatStyleSheet = el("chat-style-sheet");
+    els.chatStyleClose = el("chat-style-close");
+    els.chatScrim = el("chat-scrim");
+    els.chatThemeOptions = el("chat-theme-options");
+    els.chatFontOptions = el("chat-font-options");
+    els.chatSizeSteps = el("chat-size-steps");
+    els.chatSizeValue = el("chat-size-value");
+    els.chatSizeDown = el("chat-size-down");
+    els.chatSizeUp = el("chat-size-up");
+    els.chatAtBtn = el("chat-at-btn");
+    els.chatTargetIndicator = el("chat-target-indicator");
+    els.chatRoomCount = el("chat-room-count");
     els.chatSettingsTitle = el("chat-settings-title");
     els.chatSettingsMission = el("chat-settings-mission");
     els.chatSettingsRoles = el("chat-settings-roles");
@@ -2337,7 +2651,6 @@
     els.chatForm = el("chat-form");
     els.chatInput = el("chat-input");
     els.chatSend = el("chat-send");
-    els.chatHint = el("chat-hint");
     els.chatStatus = el("chat-status");
     els.panelMission = el("tab-mission");
     els.missionForm = el("mission-form");
