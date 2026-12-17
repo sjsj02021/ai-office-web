@@ -172,26 +172,30 @@
             aria-labelledby="tab-btn-room"
             hidden
           >
-            <!-- 2A. 단톡방 만들기 + 지난 단톡방 -->
+            <!-- 2A. 새 단톡방(바로 선톡) + 지난 단톡방 -->
             <div id="chat-home" class="chat-home">
               <div class="chat-home-inner">
                 <div class="panel-head chat-intro">
                   <h2>💬 AI 단톡방</h2>
                   <p>
-                    미션을 주고 멤버별 역할을 정하면 자유 단톡방이 열려요. 턴 수 없이 언제든 내가
-                    말을 걸고, 답이 오면 메신저처럼 쌓여요.
+                    미션 없이도 바로 말을 걸 수 있어요. 아래에 하고 싶은 말을 적어 보내면 새 단톡방이
+                    열리고, 고른 멤버가 각자 역할로 답해요.
                   </p>
                 </div>
 
-                <form id="chat-create-form" class="chat-create" novalidate>
-                  <label class="field-label" for="chat-mission">미션</label>
-                  <textarea
-                    id="chat-mission"
-                    class="chat-mission-input"
-                    rows="2"
-                    maxlength="600"
-                    placeholder="이 단톡방의 미션은? 예: 아이패드 M5 액세서리 뭐가 좋은지 정리해 줘"
-                  ></textarea>
+                <form id="chat-quick-form" class="chat-create chat-quick" novalidate>
+                  <div class="chat-quick-head">
+                    <span class="field-label">새 단톡방</span>
+                    <button
+                      type="button"
+                      class="ghost-btn chat-advanced-toggle"
+                      id="chat-advanced-toggle"
+                      aria-expanded="false"
+                      aria-controls="chat-advanced"
+                    >
+                      + 미션·역할 정하기
+                    </button>
+                  </div>
 
                   <div class="field-row">
                     <span class="field-label">참여 멤버</span>
@@ -230,16 +234,50 @@
                     </button>
                   </div>
 
-                  <div class="field-row chat-role-head">
-                    <span class="field-label">멤버별 역할</span>
-                    <span class="hint chat-role-note">비우면 기본 역할이 들어가요</span>
+                  <div id="chat-advanced" class="chat-advanced" hidden>
+                    <label class="field-label" for="chat-title">방 제목 <span class="chat-optional">(선택)</span></label>
+                    <input
+                      id="chat-title"
+                      class="chat-title-input"
+                      type="text"
+                      maxlength="120"
+                      placeholder="비워 두면 첫 메시지로 정해져요"
+                    />
+                    <label class="field-label" for="chat-mission">미션 <span class="chat-optional">(선택)</span></label>
+                    <textarea
+                      id="chat-mission"
+                      class="chat-mission-input"
+                      rows="2"
+                      maxlength="600"
+                      placeholder="이 방의 배경이 되는 미션이 있으면 적어 주세요. 비워도 돼요"
+                    ></textarea>
+                    <div class="field-row chat-role-head">
+                      <span class="field-label">멤버별 역할</span>
+                      <span class="hint chat-role-note">비우면 기본 역할이 들어가요</span>
+                    </div>
+                    <div class="chat-role-list" id="chat-role-list"></div>
                   </div>
-                  <div class="chat-role-list" id="chat-role-list"></div>
 
-                  <div class="chat-create-actions">
-                    <span class="hint" id="chat-create-hint">미션을 적고 단톡방을 열면 선택한 멤버 전원에게 미션과 역할이 전달돼요.</span>
-                    <button type="submit" class="primary-btn" id="chat-create-btn">단톡방 열기</button>
+                  <div class="chat-targets chat-quick-targets" id="chat-quick-targets" role="group" aria-label="호출 대상">
+                    <button type="button" class="target-chip is-active" id="chat-quick-target-all" data-chat-target="all" aria-checked="true">
+                      참여자 전원
+                    </button>
+                    <span id="chat-quick-target-members" class="chat-target-members"></span>
                   </div>
+
+                  <div class="chat-quick-send-row">
+                    <label class="sr-only" for="chat-quick-input">첫 메시지</label>
+                    <textarea
+                      id="chat-quick-input"
+                      rows="1"
+                      maxlength="2000"
+                      placeholder="하고 싶은 말을 바로 보내 보세요"
+                    ></textarea>
+                    <button type="submit" class="primary-btn send-btn" id="chat-quick-send">보내기</button>
+                  </div>
+                  <p class="hint chat-quick-hint" id="chat-quick-hint">
+                    보내면 새 단톡방이 열리고 고른 멤버에게 첫 선톡이 전달돼요.
+                  </p>
                   <div id="chat-create-status" class="status-bar" role="status" hidden></div>
                 </form>
 
@@ -266,9 +304,45 @@
                 </div>
                 <div class="chat-room-members" id="chat-room-members"></div>
                 <div class="chat-room-actions">
+                  <button type="button" class="ghost-btn" id="chat-new-btn">＋ 새 단톡방</button>
+                  <button type="button" class="ghost-btn" id="chat-settings-btn" aria-expanded="false" aria-controls="chat-settings">
+                    ⚙️ 미션·역할
+                  </button>
                   <button type="button" class="ghost-btn" id="chat-round-btn">🔄 한 라운드 더</button>
                   <button type="button" class="ghost-btn" id="chat-finish-btn">🏁 정리하고 끝내기</button>
                   <button type="button" class="ghost-btn stop-btn" id="chat-stop-btn" hidden>⏹ 대기 중지</button>
+                </div>
+
+                <div id="chat-settings" class="chat-settings" hidden>
+                  <div class="field-row">
+                    <label class="field-label" for="chat-settings-title">방 제목</label>
+                    <button type="button" class="ghost-btn chat-settings-close" id="chat-settings-cancel">닫기</button>
+                  </div>
+                  <input
+                    id="chat-settings-title"
+                    class="chat-title-input"
+                    type="text"
+                    maxlength="120"
+                    placeholder="방 제목"
+                  />
+                  <label class="field-label" for="chat-settings-mission">미션 <span class="chat-optional">(선택)</span></label>
+                  <textarea
+                    id="chat-settings-mission"
+                    class="chat-mission-input"
+                    rows="2"
+                    maxlength="600"
+                    placeholder="비워 두어도 돼요"
+                  ></textarea>
+                  <div class="field-row chat-role-head">
+                    <span class="field-label">멤버별 역할</span>
+                    <span class="hint chat-role-note">저장하면 다음 선톡부터 새 역할로 답해요</span>
+                  </div>
+                  <div class="chat-role-list" id="chat-settings-roles"></div>
+                  <div class="chat-create-actions">
+                    <span class="hint" id="chat-settings-hint">대화는 그대로 두고 방 설정만 바꿔요.</span>
+                    <button type="button" class="primary-btn" id="chat-settings-save">저장</button>
+                  </div>
+                  <div id="chat-settings-status" class="status-bar" role="status" hidden></div>
                 </div>
               </header>
 

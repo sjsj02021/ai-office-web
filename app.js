@@ -109,6 +109,10 @@
       members: { pickle: true, muse: true, vooy: true, claude: true, gemini: true, keyring: true },
       roles: {},
       targets: null,
+      quickTargets: null,
+      advanced: false,
+      settingsOpen: false,
+      settingsRoles: {},
       forceScroll: false
     },
     missionMode: "split",
@@ -487,6 +491,8 @@
     renderUser();
     restoreChatPrefs();
     renderChatCreate();
+    setChatAdvanced(false);
+    setChatSettings(false);
     renderTarget();
     restoreOrder();
     restoreMissionPrefs();
@@ -844,19 +850,29 @@
     return chatAgentInfo(key).role;
   }
 
-  /* ── 2A. 단톡방 만들기 · 지난 단톡방 ── */
+  /* ── 2A. 새 단톡방(바로 선톡) · 지난 단톡방 ── */
 
-  function renderChatCreate() {
-    if (!els.chatMembers) return;
-    Array.prototype.forEach.call(els.chatMembers.querySelectorAll(".agent-chip"), function (button) {
-      var on = state.chat.members[button.dataset.chatAgent] !== false;
-      button.classList.toggle("is-on", on);
-      button.setAttribute("aria-checked", on ? "true" : "false");
-    });
-    var keys = selectedChatMembers();
-    els.chatMemberCount.textContent = keys.length + "명 선택";
+  function setChatAdvanced(open) {
+    state.chat.advanced = Boolean(open);
+    if (els.chatAdvanced) els.chatAdvanced.hidden = !state.chat.advanced;
+    if (els.chatAdvancedToggle) {
+      els.chatAdvancedToggle.textContent = state.chat.advanced
+        ? "− 미션·역할 접기"
+        : "+ 미션·역할 정하기";
+      els.chatAdvancedToggle.setAttribute("aria-expanded", state.chat.advanced ? "true" : "false");
+    }
+    if (state.chat.advanced && els.chatQuickInput && els.chatQuickInput.scrollIntoView) {
+      // 패널을 펼쳐도 첫 선톡 입력창이 화면 안에 남게 한다.
+      window.setTimeout(function () {
+        if (els.chatQuickInput && els.chatQuickInput.scrollIntoView) {
+          els.chatQuickInput.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+      }, 30);
+    }
+  }
 
-    var wrap = els.chatRoleList;
+  function renderRoleRows(wrap, keys, valueFor, dataKey) {
+    if (!wrap) return;
     wrap.textContent = "";
     keys.forEach(function (key) {
       var info = chatAgentInfo(key);
@@ -868,21 +884,42 @@
       var input = create("input", "chat-role-input");
       input.type = "text";
       input.maxLength = 60;
-      input.dataset.chatRoleInput = key;
-      input.value = chatRoleValue(key);
+      input.setAttribute(dataKey, key);
+      input.value = valueFor(key) || "";
       input.placeholder = info.role;
       input.setAttribute("aria-label", info.label + " 역할");
       row.appendChild(input);
       wrap.appendChild(row);
     });
+  }
 
+  function renderChatCreate() {
+    if (!els.chatMembers) return;
+    Array.prototype.forEach.call(els.chatMembers.querySelectorAll(".agent-chip"), function (button) {
+      var on = state.chat.members[button.dataset.chatAgent] !== false;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    var keys = selectedChatMembers();
+    els.chatMemberCount.textContent = keys.length + "명 선택";
+    renderRoleRows(els.chatRoleList, keys, chatRoleValue, "data-chat-role-input");
+    renderQuickTargets();
+
+    var picked = quickTargetKeys();
     if (!keys.length) {
-      els.chatCreateHint.textContent = "참여 멤버를 한 명 이상 골라 주세요.";
+      els.chatQuickHint.textContent = "참여 멤버를 한 명 이상 골라 주세요.";
+    } else if (picked) {
+      els.chatQuickHint.textContent =
+        picked
+          .map(function (key) {
+            return "@" + chatShortName(chatAgentInfo(key).label);
+          })
+          .join(" ") + "에게 첫 선톡을 보내고 새 단톡방을 열어요.";
     } else {
-      els.chatCreateHint.textContent =
-        keys.length + "명에게 미션과 역할이 전달돼요. 역할 칸은 비워도 기본 역할이 들어가요.";
+      els.chatQuickHint.textContent =
+        keys.length + "명 전원에게 첫 선톡을 보내고 새 단톡방을 열어요.";
     }
-    els.chatCreateBtn.disabled = keys.length === 0;
+    els.chatQuickSend.disabled = keys.length === 0 || state.chat.busy;
   }
 
   function toggleChatMember(key) {
@@ -892,55 +929,137 @@
     renderChatCreate();
   }
 
-  function createChatRoom(event) {
-    if (event && event.preventDefault) event.preventDefault();
-    var mission = els.chatMission.value.trim();
+  function quickTargetKeys() {
+    var members = selectedChatMembers();
+    var picked = state.chat.quickTargets;
+    if (!picked || !picked.length) return null;
+    var valid = picked.filter(function (key) {
+      return members.indexOf(key) >= 0;
+    });
+    return valid.length ? valid : null;
+  }
+
+  function renderQuickTargets() {
+    if (!els.chatQuickTargetMembers) return;
     var keys = selectedChatMembers();
-    if (!mission) {
-      toast("미션을 먼저 적어 주세요");
-      els.chatMission.focus();
-      return;
+    var picked = quickTargetKeys();
+    els.chatQuickTargetAll.classList.toggle("is-active", !picked);
+    els.chatQuickTargetAll.setAttribute("aria-checked", !picked ? "true" : "false");
+    els.chatQuickTargetAll.textContent = "참여자 전원 (" + keys.length + ")";
+
+    var wrap = els.chatQuickTargetMembers;
+    wrap.textContent = "";
+    keys.forEach(function (key) {
+      var info = chatAgentInfo(key);
+      var on = Boolean(picked && picked.indexOf(key) >= 0);
+      var button = create("button", "target-chip" + (on ? " is-active" : ""));
+      button.type = "button";
+      button.dataset.chatTarget = key;
+      button.setAttribute("role", "checkbox");
+      button.setAttribute("aria-checked", on ? "true" : "false");
+      button.appendChild(create("span", "target-chip-emoji", info.emoji));
+      button.appendChild(create("span", "", "@" + chatShortName(info.label)));
+      wrap.appendChild(button);
+    });
+  }
+
+  function toggleQuickTarget(key) {
+    var members = selectedChatMembers();
+    if (key === "all") {
+      state.chat.quickTargets = null;
+    } else {
+      var current = quickTargetKeys();
+      if (!current) {
+        // 전원 상태에서 한 명을 누르면 그 한 명만 부른다.
+        state.chat.quickTargets = [key];
+      } else {
+        var index = current.indexOf(key);
+        if (index >= 0) current.splice(index, 1);
+        else current.push(key);
+        var all =
+          members.length > 0 &&
+          members.every(function (member) {
+            return current.indexOf(member) >= 0;
+          });
+        state.chat.quickTargets = !current.length || all ? null : current;
+      }
     }
+    renderChatCreate();
+  }
+
+  function sendQuickMessage(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    var keys = selectedChatMembers();
+    var text = els.chatQuickInput.value.trim();
     if (!keys.length) {
       toast("참여 멤버를 한 명 이상 골라 주세요");
       return;
     }
+    if (!text) {
+      toast("하고 싶은 말을 먼저 적어 주세요");
+      els.chatQuickInput.focus();
+      return;
+    }
     if (state.chat.busy) return;
+
     var roles = {};
     keys.forEach(function (key) {
       var value = chatRoleValue(key).trim();
       if (value) roles[key] = value;
     });
+    var payload = { agents: keys, roles: roles, queue_mission: false };
+    var mission = els.chatMission.value.trim();
+    var title = els.chatTitle.value.trim();
+    if (mission) payload.mission = mission;
+    if (title) payload.title = title;
+    var targets = quickTargetKeys();
+
     state.chat.busy = true;
-    setBusy(els.chatCreateBtn, true);
-    setStatus(els.chatCreateStatus, "단톡방을 여는 중…");
-    api("/api/chatroom/rooms", { method: "POST", body: { mission: mission, agents: keys, roles: roles } })
+    els.chatQuickSend.disabled = true;
+    setStatus(els.chatCreateStatus, "새 단톡방을 여는 중…");
+    api("/api/chatroom/rooms", { method: "POST", body: payload })
       .then(function (data) {
         var room = data && data.room;
-        els.chatMission.value = "";
+        if (!room) throw new ApiError(0, { error: "room_missing" });
+        state.chat.roomId = room.id;
+        state.chat.room = room;
+        state.chat.signature = roomSignature(room);
+        state.chat.targets = targets;
+        state.chat.forceScroll = true;
+        persistChatPrefs();
         setStatus(els.chatCreateStatus, null);
-        if (room) {
-          state.chat.roomId = room.id;
-          state.chat.room = room;
-          state.chat.signature = roomSignature(room);
-          state.chat.targets = null;
-          state.chat.forceScroll = true;
-          persistChatPrefs();
-          setChatView("room");
-          renderChatRoom();
-          updateChatBadge();
-          startChatPoll();
-          toast("단톡방을 열었어요 · " + (room.agents || []).length + "명에게 미션을 전달했어요");
-          loadChatRooms({ silent: true });
-        }
+        setChatAdvanced(false);
+        return postRoomMessage(room, text, targets);
+      })
+      .then(function () {
+        els.chatQuickInput.value = "";
+        els.chatTitle.value = "";
+        els.chatMission.value = "";
+        setChatView("room");
+        renderChatRoom();
+        updateChatBadge();
+        startChatPoll();
+        toast(
+          "새 단톡방을 열었어요 · " +
+            ((state.chat.room && state.chat.room.agents) || []).length +
+            "명에게 첫 선톡을 보냈어요"
+        );
+        loadChatRooms({ silent: true });
       })
       .catch(function (error) {
         setStatus(els.chatCreateStatus, null);
         reportError(error);
+        // 방은 열렸는데 첫 선톡만 실패한 경우 — 방으로 들어가 다시 보낼 수 있게 한다.
+        if (state.chat.room) {
+          setChatView("room");
+          renderChatRoom();
+          updateChatBadge();
+          startChatPoll();
+          loadChatRooms({ silent: true });
+        }
       })
       .then(function () {
         state.chat.busy = false;
-        setBusy(els.chatCreateBtn, false);
         renderChatCreate();
         if (state.chat.room && state.chat.view === "room") renderChatRoom();
       });
@@ -974,7 +1093,7 @@
     }
     if (!state.chat.rooms.length) {
       list.appendChild(
-        create("p", "history-empty", "아직 연 단톡방이 없어요. 위에서 첫 단톡방을 열어 보세요.")
+        create("p", "history-empty", "아직 연 단톡방이 없어요. 위에 하고 싶은 말을 적어 첫 단톡방을 열어 보세요.")
       );
       return;
     }
@@ -1044,6 +1163,7 @@
       startChatPoll();
     } else {
       setChatView("home");
+      renderChatCreate();
       loadChatRooms();
     }
   }
@@ -1071,6 +1191,8 @@
     state.chat.room = null;
     state.chat.signature = "";
     state.chat.targets = null;
+    state.chat.settingsOpen = false;
+    if (els.chatSettings) els.chatSettings.hidden = true;
     persistChatPrefs();
     setChatView("room");
     renderChatRoom();
@@ -1082,9 +1204,94 @@
     state.chat.roomId = null;
     state.chat.room = null;
     state.chat.signature = "";
+    state.chat.settingsOpen = false;
+    state.chat.quickTargets = null;
+    if (els.chatSettings) els.chatSettings.hidden = true;
     persistChatPrefs();
     setChatView("home");
     loadChatRooms({ silent: true });
+    renderChatCreate();
+  }
+
+  function beginNewChat() {
+    backToChatHome();
+    setChatAdvanced(state.chat.advanced);
+    if (els.chatQuickInput) {
+      els.chatQuickInput.focus();
+    }
+  }
+
+  function setChatSettings(open) {
+    state.chat.settingsOpen = Boolean(open);
+    if (els.chatSettings) els.chatSettings.hidden = !state.chat.settingsOpen;
+    if (els.chatSettingsBtn) {
+      els.chatSettingsBtn.setAttribute("aria-expanded", state.chat.settingsOpen ? "true" : "false");
+    }
+    if (state.chat.settingsOpen) fillChatSettings();
+  }
+
+  function fillChatSettings() {
+    var room = state.chat.room;
+    if (!room || !els.chatSettings) return;
+    els.chatSettingsTitle.value = room.title || "";
+    els.chatSettingsMission.value = room.mission || "";
+    state.chat.settingsRoles = {};
+    var keys = (room.agents || []).map(function (agent) {
+      return agent.key;
+    });
+    keys.forEach(function (key) {
+      state.chat.settingsRoles[key] = chatRoleFor(room, key);
+    });
+    renderRoleRows(
+      els.chatSettingsRoles,
+      keys,
+      function (key) {
+        return state.chat.settingsRoles[key] || "";
+      },
+      "data-chat-settings-role"
+    );
+  }
+
+  function saveChatSettings() {
+    var room = state.chat.room;
+    if (!room || state.chat.busy) return;
+    var roles = {};
+    (room.agents || []).forEach(function (agent) {
+      var value = (state.chat.settingsRoles[agent.key] || "").trim();
+      if (value) roles[agent.key] = value;
+    });
+    state.chat.busy = true;
+    if (els.chatSettingsSave) els.chatSettingsSave.disabled = true;
+    setStatus(els.chatSettingsStatus, "방 설정을 저장하는 중…");
+    api("/api/chatroom/rooms/" + encodeURIComponent(room.id) + "/settings", {
+      method: "POST",
+      body: {
+        title: els.chatSettingsTitle.value.trim(),
+        mission: els.chatSettingsMission.value.trim(),
+        roles: roles
+      }
+    })
+      .then(function (data) {
+        if (data && data.room) {
+          state.chat.room = data.room;
+          state.chat.signature = roomSignature(data.room);
+        }
+        setStatus(els.chatSettingsStatus, null);
+        setChatSettings(false);
+        renderChatRoom();
+        updateChatBadge();
+        loadChatRooms({ silent: true });
+        toast("방 설정을 저장했어요");
+      })
+      .catch(function (error) {
+        setStatus(els.chatSettingsStatus, null);
+        reportError(error);
+      })
+      .then(function () {
+        state.chat.busy = false;
+        if (els.chatSettingsSave) els.chatSettingsSave.disabled = false;
+        if (state.chat.room) renderChatRoom();
+      });
   }
 
   function loadChatRoom(options) {
@@ -1223,7 +1430,7 @@
 
   function renderChatHeader(room) {
     els.chatRoomTitle.textContent = room.title || room.mission || "단톡방";
-    els.chatRoomMission.textContent = room.mission || "";
+    els.chatRoomMission.textContent = room.mission || "미션 없이 자유롭게 대화 중 · ⚙️ 미션·역할에서 정할 수 있어요";
     var status = chatStatusInfo(room.status);
     els.chatRoomStatusPill.textContent = status.label;
     els.chatRoomStatusPill.className = status.className;
@@ -1244,6 +1451,8 @@
     var active = room.status === "active";
     els.chatRoundBtn.disabled = state.chat.busy || !active;
     els.chatFinishBtn.disabled = state.chat.busy || !active;
+    if (els.chatSettingsBtn) els.chatSettingsBtn.disabled = state.chat.busy;
+    if (els.chatNewBtn) els.chatNewBtn.disabled = state.chat.busy;
     els.chatFinishBtn.textContent =
       room.status === "closing"
         ? "🏁 정리 중…"
@@ -1331,7 +1540,7 @@
     if (!messages.length) {
       var empty = create("div", "empty-state");
       empty.appendChild(create("span", "emoji", "💬"));
-      empty.appendChild(create("p", "", "아직 대화가 없어요. 아래에 메시지를 보내면 여기서 단톡방이 시작돼요."));
+      empty.appendChild(create("p", "", "아직 대화가 없어요. 아래에서 첫 메시지를 보내 보세요."));
       box.appendChild(empty);
       return;
     }
@@ -1344,6 +1553,26 @@
       box.scrollTop = box.scrollHeight;
       state.chat.forceScroll = false;
     }
+  }
+
+  function postRoomMessage(room, text, targets) {
+    var payload = { message: text };
+    if (targets) payload.targets = targets;
+    return api("/api/chatroom/rooms/" + encodeURIComponent(room.id) + "/messages", {
+      method: "POST",
+      body: payload
+    }).then(function (data) {
+      if (data && data.room) {
+        state.chat.room = data.room;
+        state.chat.signature = roomSignature(data.room);
+        state.chat.forceScroll = true;
+      }
+      if (state.chat.roomId === room.id) {
+        renderChatRoom();
+        updateChatBadge();
+      }
+      return data;
+    });
   }
 
   function sendChatMessage(event) {
@@ -1362,21 +1591,9 @@
     state.chat.busy = true;
     els.chatSend.disabled = true;
     var picked = chatTargetKeys(room);
-    var payload = { message: text };
-    if (picked) payload.targets = picked;
-    api("/api/chatroom/rooms/" + encodeURIComponent(room.id) + "/messages", {
-      method: "POST",
-      body: payload
-    })
-      .then(function (data) {
+    postRoomMessage(room, text, picked)
+      .then(function () {
         els.chatInput.value = "";
-        if (data && data.room) {
-          state.chat.room = data.room;
-          state.chat.signature = roomSignature(data.room);
-          state.chat.forceScroll = true;
-          renderChatRoom();
-          updateChatBadge();
-        }
         return loadChatRooms({ silent: true });
       })
       .catch(function (error) {
@@ -1955,9 +2172,23 @@
       persistChatPrefs();
     });
 
-    els.chatCreateForm.addEventListener("submit", createChatRoom);
+    els.chatCreateForm.addEventListener("submit", sendQuickMessage);
+    els.chatQuickInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        sendQuickMessage(event);
+      }
+    });
+    els.chatAdvancedToggle.addEventListener("click", function () {
+      setChatAdvanced(!state.chat.advanced);
+    });
+    els.chatQuickTargets.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-chat-target]");
+      if (!button) return;
+      toggleQuickTarget(button.dataset.chatTarget);
+    });
     els.chatMission.addEventListener("keydown", function (event) {
-      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") createChatRoom(event);
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") sendQuickMessage(event);
     });
 
     els.chatHistoryList.addEventListener("click", function (event) {
@@ -1966,6 +2197,19 @@
     });
 
     els.chatBackBtn.addEventListener("click", backToChatHome);
+    els.chatNewBtn.addEventListener("click", beginNewChat);
+    els.chatSettingsBtn.addEventListener("click", function () {
+      setChatSettings(!state.chat.settingsOpen);
+    });
+    els.chatSettingsCancel.addEventListener("click", function () {
+      setChatSettings(false);
+    });
+    els.chatSettingsSave.addEventListener("click", saveChatSettings);
+    els.chatSettingsRoles.addEventListener("input", function (event) {
+      var input = event.target.closest("[data-chat-settings-role]");
+      if (!input) return;
+      state.chat.settingsRoles[input.dataset.chatSettingsRole] = input.value;
+    });
     els.chatRoundBtn.addEventListener("click", nextChatRound);
     els.chatFinishBtn.addEventListener("click", finishChatRoom);
     els.chatStopBtn.addEventListener("click", stopChatRoom);
@@ -2053,11 +2297,27 @@
     els.chatMembers = el("chat-members");
     els.chatMemberCount = el("chat-member-count");
     els.chatRoleList = el("chat-role-list");
-    els.chatCreateForm = el("chat-create-form");
+    els.chatCreateForm = el("chat-quick-form");
+    els.chatQuickInput = el("chat-quick-input");
+    els.chatQuickSend = el("chat-quick-send");
+    els.chatQuickHint = el("chat-quick-hint");
+    els.chatQuickTargets = el("chat-quick-targets");
+    els.chatQuickTargetAll = el("chat-quick-target-all");
+    els.chatQuickTargetMembers = el("chat-quick-target-members");
+    els.chatAdvanced = el("chat-advanced");
+    els.chatAdvancedToggle = el("chat-advanced-toggle");
+    els.chatTitle = el("chat-title");
     els.chatMission = el("chat-mission");
-    els.chatCreateHint = el("chat-create-hint");
-    els.chatCreateBtn = el("chat-create-btn");
     els.chatCreateStatus = el("chat-create-status");
+    els.chatNewBtn = el("chat-new-btn");
+    els.chatSettingsBtn = el("chat-settings-btn");
+    els.chatSettings = el("chat-settings");
+    els.chatSettingsTitle = el("chat-settings-title");
+    els.chatSettingsMission = el("chat-settings-mission");
+    els.chatSettingsRoles = el("chat-settings-roles");
+    els.chatSettingsSave = el("chat-settings-save");
+    els.chatSettingsCancel = el("chat-settings-cancel");
+    els.chatSettingsStatus = el("chat-settings-status");
     els.chatHistoryList = el("chat-history-list");
     els.chatHistorySync = el("chat-history-sync");
     els.chatBackBtn = el("chat-back-btn");
