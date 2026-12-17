@@ -1420,6 +1420,11 @@
     openChatSheet(state.chat.sheet === name ? null : name);
   }
 
+  // ≡ 메뉴에서도 화면 설정을 열 수 있게
+  function openChatStyleFromMenu() {
+    openChatSheet("style");
+  }
+
   function setChatSettings(open) {
     if (open) openChatSheet("settings");
     else if (state.chat.sheet === "settings") openChatSheet(null);
@@ -2463,6 +2468,7 @@
       });
     }
     if (els.chatMenuClose) els.chatMenuClose.addEventListener("click", closeChatSheet);
+    if (els.chatStyleMenuBtn) els.chatStyleMenuBtn.addEventListener("click", openChatStyleFromMenu);
     if (els.chatStyleClose) els.chatStyleClose.addEventListener("click", closeChatSheet);
     if (els.chatScrim) els.chatScrim.addEventListener("click", closeChatSheet);
     if (els.chatStyleSheet) {
@@ -2616,6 +2622,7 @@
     els.chatMenuSheet = el("chat-menu-sheet");
     els.chatMenuClose = el("chat-menu-close");
     els.chatStyleBtn = el("chat-style-btn");
+    els.chatStyleMenuBtn = el("chat-style-menu-btn");
     els.chatStyleSheet = el("chat-style-sheet");
     els.chatStyleClose = el("chat-style-close");
     els.chatScrim = el("chat-scrim");
